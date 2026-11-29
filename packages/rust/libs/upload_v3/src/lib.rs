@@ -1,0 +1,84 @@
+//! Resumable chunked and batched small NAR transfers over the v2 control plane.
+
+mod chunked;
+mod complete;
+mod dispatch;
+mod request;
+mod small;
+mod window;
+
+use std::sync::Arc;
+use stockhouse_ingest::{RetryKind, UploadJob, UploadOutcome, Uploader};
+use stockhouse_upload::ServerUploader;
+use stockhouse_upload_v2::{SendPath, TransferResult};
+use stockhouse_wire_v2::ProtocolMode;
+
+type PayloadObserver = Arc<dyn Fn(usize) + Send + Sync>;
+
+pub struct ServerBackend(stockhouse_upload_v2::ServerBackend);
+
+impl ServerBackend {
+    pub fn new(v1: ServerUploader, protocol: ProtocolMode, max_inflight: usize) -> Self {
+        Self(
+            stockhouse_upload_v2::ServerBackend::new(v1, protocol, max_inflight)
+                .with_v3(dispatch::Dispatcher::default()),
+        )
+    }
+
+    /// Reports a conservative bound on live payloads in a transfer slot.
+    #[doc(hidden)]
+    pub fn with_payload_observer(self, observe: Arc<dyn Fn(usize) + Send + Sync>) -> Self {
+        Self(self.0.with_v3(dispatch::Dispatcher {
+            observe: Some(observe),
+        }))
+    }
+
+    #[doc(hidden)]
+    pub fn with_time(
+        self,
+        clock: std::sync::Arc<dyn stockhouse_auth::Clock>,
+        sleep: std::sync::Arc<dyn Fn(std::time::Duration) + Send + Sync>,
+    ) -> Self {
+        Self(self.0.with_time(clock, sleep))
+    }
+}
+
+impl Uploader for ServerBackend {
+    fn upload(&self, job: &UploadJob) -> UploadOutcome {
+        self.0.upload(job)
+    }
+
+    fn upload_batch(&self, jobs: &[UploadJob]) -> Vec<UploadOutcome> {
+        self.0.upload_batch(jobs)
+    }
+}
+
+fn retry(path: SendPath<'_>, kind: RetryKind, why: impl std::fmt::Display) -> TransferResult {
+    TransferResult::Ended(UploadOutcome::Retry(
+        kind,
+        format!("{}: {why}", path.info.path),
+    ))
+}
+
+fn transient(path: SendPath<'_>, why: impl std::fmt::Display) -> TransferResult {
+    retry(path, RetryKind::Transient, why)
+}
+
+fn rejected(path: SendPath<'_>, why: &str) -> TransferResult {
+    TransferResult::Ended(UploadOutcome::Rejected(format!(
+        "{}: {why}",
+        path.info.path
+    )))
+}
+
+fn mark_sent(
+    ctx: &stockhouse_upload_v2::GroupCtx<'_>,
+    path: SendPath<'_>,
+) -> Result<(), TransferResult> {
+    if !path.entry.nar_sent {
+        ctx.queue()
+            .mark_nar_sent(&path.info.path, path.entry)
+            .map_err(|error| transient(path, error))?;
+    }
+    Ok(())
+}

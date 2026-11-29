@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer};
 use std::{fmt, marker::PhantomData};
 
 /// Preserve serde's field checks while refusing positional JSON arrays.
-pub(crate) struct Object<T>(pub T);
+pub struct Object<T>(pub T);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -29,7 +29,7 @@ pub(crate) fn nullable<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>
     Option::<String>::deserialize(d)
 }
 
-pub(crate) fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+pub fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)

@@ -1,20 +1,22 @@
 use crate::dispatch::ServerBackend;
 use crate::group::{Group, Stage, Work};
-use reqwest::{Method, blocking::Body, header::CONTENT_TYPE};
+use reqwest::{Method, header::CONTENT_TYPE};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex, mpsc};
 use stockhouse_credentials::Secret;
-use stockhouse_ingest::{RetryKind, UploadOutcome};
+use stockhouse_ingest::{Queue, RetryKind, UploadEntry, UploadOutcome};
 use stockhouse_proto::{ServedIntegrity, StorePath, UploadId};
 use stockhouse_upload::{
-    ClosureEntry, Dump, DumpFailure, RequestFailure, ServerEndpoint, nar_timeout,
+    ClosureEntry, Dump, DumpFailure, RequestFailure, ServerEndpoint, classified_stream, nar_timeout,
 };
 use stockhouse_wire::UploadRefusal;
-use stockhouse_wire_v2::{NarReply, UploadState, nar_path};
+use stockhouse_wire_v2::{MAX_NAR_REPLY, NarReply, UploadState, nar_path, parse_nar_reply};
 
 #[derive(Default)]
 struct Stop {
-    withdrawn: bool,
+    withdrawn: Option<u16>,
+    v3_refused: bool,
+    narrowed: bool,
     credential_error: Option<String>,
 }
 
@@ -27,15 +29,19 @@ pub(crate) struct CallAuth {
 impl CallAuth {
     pub(crate) fn stopped(&self) -> bool {
         let stop = self.stop.lock().expect("stop lock");
-        stop.withdrawn || stop.credential_error.is_some()
+        stop.withdrawn.is_some() || stop.credential_error.is_some()
     }
 
-    pub(crate) fn withdrawn(&self) -> bool {
+    pub(crate) fn withdrawn(&self) -> Option<u16> {
         self.stop.lock().expect("stop lock").withdrawn
     }
 
     pub(crate) fn withdraw(&self) {
-        self.stop.lock().expect("stop lock").withdrawn = true;
+        self.stop
+            .lock()
+            .expect("stop lock")
+            .withdrawn
+            .get_or_insert(2);
     }
 
     pub(crate) fn credential_error(&self) -> Option<String> {
@@ -55,7 +61,9 @@ impl CallAuth {
     }
 
     pub(crate) fn next_group(&self) {
-        self.stop.lock().expect("stop lock").credential_error = None;
+        let mut stop = self.stop.lock().expect("stop lock");
+        stop.credential_error = None;
+        stop.narrowed = false;
     }
 
     pub(crate) fn read(&self, endpoint: &ServerEndpoint) -> Option<Secret> {
@@ -85,10 +93,135 @@ impl CallAuth {
     }
 }
 
-enum TransferResult {
+/// One path scheduled for transfer, with the closure facts and durable mark.
+#[derive(Clone, Copy)]
+pub struct SendPath<'a> {
+    pub entry: UploadEntry,
+    pub info: &'a ClosureEntry,
+}
+
+/// Executes the transfer phase while the group owns reconciliation and publish.
+pub trait Transfer: Send + Sync {
+    /// Return one result per path in the supplied order.
+    fn run(&self, ctx: &GroupCtx<'_>, paths: &[SendPath<'_>]) -> Vec<TransferResult>;
+}
+
+pub enum TransferResult {
     Reply(NarReply),
     Ended(UploadOutcome),
     Stopped,
+}
+
+/// Resources and shared call state for a transfer round.
+pub struct GroupCtx<'a> {
+    backend: &'a ServerBackend,
+    auth: &'a CallAuth,
+}
+
+impl GroupCtx<'_> {
+    pub fn endpoint(&self) -> &ServerEndpoint {
+        self.backend.v1.endpoint()
+    }
+
+    pub fn nix(&self) -> &std::path::Path {
+        self.backend.v1.nix()
+    }
+
+    pub fn queue(&self) -> &Queue {
+        self.backend.v1.queue()
+    }
+
+    pub fn max_inflight(&self) -> usize {
+        self.backend.max_inflight
+    }
+
+    pub fn monotonic_now(&self) -> std::time::Duration {
+        if self.backend.injected_time {
+            std::time::Duration::from_secs(self.backend.clock.now())
+        } else {
+            self.backend.started.elapsed()
+        }
+    }
+
+    pub fn sleep(&self, duration: std::time::Duration) {
+        (self.backend.sleep)(duration);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.auth.stopped()
+    }
+
+    pub fn credential(&self) -> Option<Secret> {
+        self.auth.read(self.endpoint())
+    }
+
+    pub fn invalidate(&self, sent: &Secret) -> bool {
+        self.auth.invalidate(self.endpoint(), sent)
+    }
+
+    pub fn stop_credential(&self, error: stockhouse_upload::InvalidCredential) {
+        self.auth
+            .stop_credential(format!("credential unavailable: {error}"));
+    }
+
+    pub fn v3_refused(&self) -> bool {
+        self.auth.stop.lock().expect("stop lock").v3_refused
+    }
+
+    pub fn narrow_chunked(&self) {
+        self.auth.stop.lock().expect("stop lock").narrowed = true;
+    }
+
+    pub fn chunked_narrowed(&self) -> bool {
+        self.auth.stop.lock().expect("stop lock").narrowed
+    }
+
+    pub fn refuse_v3(&self, route: &str, status: u16) {
+        use stockhouse_wire_v2::ProtocolMode;
+        let mut stop = self.auth.stop.lock().expect("stop lock");
+        if stop.v3_refused {
+            return;
+        }
+        stop.v3_refused = true;
+        if self.backend.mode == ProtocolMode::Auto {
+            eprintln!(
+                "stockhouse uploader: POST {route} returned HTTP {status}, using protocol v2"
+            );
+            self.backend.negotiator.downgrade_v3();
+        } else {
+            stop.withdrawn = Some(3);
+        }
+    }
+
+    pub fn run_v2(&self, paths: &[SendPath<'_>]) -> Vec<TransferResult> {
+        V2Transfer.run(self, paths)
+    }
+
+    pub fn send_recipe_fallback(&self, path: SendPath<'_>) -> TransferResult {
+        send(self.backend, self.auth, path.entry.id, path.info, true)
+    }
+}
+
+pub(crate) struct V2Transfer;
+
+impl Transfer for V2Transfer {
+    fn run(&self, ctx: &GroupCtx<'_>, paths: &[SendPath<'_>]) -> Vec<TransferResult> {
+        let jobs = paths.iter().map(|path| (path.entry.id, path.info));
+        let mut results: std::collections::HashMap<_, _> =
+            parallel(ctx.max_inflight(), jobs, ctx.auth, |(id, info)| {
+                send(ctx.backend, ctx.auth, id, info, false)
+            })
+            .into_iter()
+            .collect();
+        paths
+            .iter()
+            .map(|path| {
+                results
+                    .remove(&path.info.path)
+                    .unwrap_or(TransferResult::Stopped)
+            })
+            .collect()
+    }
 }
 
 fn retry(path: &StorePath, kind: RetryKind, why: &str) -> TransferResult {
@@ -122,10 +255,11 @@ fn send_once(
     id: UploadId,
     info: &ClosureEntry,
     secret: &Secret,
+    recipe_fallback: bool,
 ) -> TransferResult {
     let endpoint = backend.v1.endpoint();
     let timeout = nar_timeout(endpoint.timeout(), info.nar_size);
-    let request = match endpoint.request(Method::PUT, &nar_path(&id), secret, timeout) {
+    let request = match endpoint.streaming_request(Method::PUT, &nar_path(&id), secret, timeout) {
         Ok(request) => request,
         Err(error) => {
             auth.stop_credential(format!("credential unavailable: {error}"));
@@ -145,16 +279,33 @@ fn send_once(
         dump.reap();
         return TransferResult::Stopped;
     }
-    let reply = endpoint.nar_reply(
-        request
-            .header(CONTENT_TYPE, "application/x-nix-nar")
-            .body(Body::sized(reader, info.nar_size)),
+    let request = request.header(CONTENT_TYPE, "application/x-nix-nar");
+    let mut failure = None;
+    let (status, reply, sent) = classified_stream(
+        request,
+        reader,
+        info.nar_size,
+        MAX_NAR_REPLY,
+        |_| false,
+        || {
+            failure = dump.failure();
+            dump.reap();
+        },
+        parse_nar_reply,
     );
     if let Ok(NarReply::NotSupported) = reply {
         auth.withdraw();
     }
-    let (failure, sent) = (dump.failure(), dump.fully_sent());
-    dump.reap();
+    if recipe_fallback && status == Some(413) {
+        return if matches!(reply, Ok(NarReply::Refused(UploadRefusal::TooLarge))) {
+            TransferResult::Reply(NarReply::Refused(UploadRefusal::TooLarge))
+        } else {
+            TransferResult::Ended(UploadOutcome::Rejected(format!(
+                "{}: NAR exceeds the server's proxy body limit",
+                info.path
+            )))
+        };
+    }
     if let Some(error) = failure {
         return dump_failure(&info.path, error);
     }
@@ -169,18 +320,19 @@ fn send(
     auth: &CallAuth,
     id: UploadId,
     info: &ClosureEntry,
+    recipe_fallback: bool,
 ) -> TransferResult {
     let endpoint = backend.v1.endpoint();
     let Some(secret) = auth.read(endpoint) else {
         return TransferResult::Stopped;
     };
-    let result = send_once(backend, auth, id, info, &secret);
+    let result = send_once(backend, auth, id, info, &secret, recipe_fallback);
     if !matches!(result, TransferResult::Reply(NarReply::Unauthorized)) {
         return result;
     }
     if !auth.stopped() && auth.invalidate(endpoint, &secret) {
         if let Some(fresh) = auth.read(endpoint) {
-            return send_once(backend, auth, id, info, &fresh);
+            return send_once(backend, auth, id, info, &fresh, recipe_fallback);
         }
         return TransferResult::Stopped;
     }
@@ -190,13 +342,20 @@ fn send(
 impl Group<'_> {
     pub(crate) fn transfer(&mut self) {
         let paths = self.paths(Work::Transfer);
-        let jobs = paths
+        let jobs: Vec<_> = paths
             .iter()
-            .map(|path| (self.entry(path).id, &self.facts[path]));
-        let results = parallel(self.backend.max_inflight, jobs, self.auth, |(id, info)| {
-            send(self.backend, self.auth, id, info)
-        });
-        for (path, result) in results {
+            .map(|path| SendPath {
+                entry: self.entry(path),
+                info: &self.facts[path],
+            })
+            .collect();
+        let ctx = GroupCtx {
+            backend: self.backend,
+            auth: self.auth,
+        };
+        let results = self.transfer_engine.run(&ctx, &jobs);
+        assert_eq!(paths.len(), results.len());
+        for (path, result) in paths.into_iter().zip(results) {
             match result {
                 TransferResult::Reply(reply) => self.transfer_reply(&path, reply),
                 TransferResult::Ended(outcome) => self.set(&path, Stage::Ended(outcome)),

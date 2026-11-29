@@ -183,7 +183,7 @@ fn renew_all(
     let negotiator = Negotiator::new(config.protocol);
     match negotiator.version_with(endpoint, 0, &mut secret) {
         Ok(1) => {}
-        Ok(2) => match batch::renew_batch(endpoint, id, &slots, &mut secret, log, sleep) {
+        Ok(2 | 3) => match batch::renew_batch(endpoint, id, &slots, &mut secret, log, sleep) {
             batch::BatchStatus::Finished(status) => return status,
             batch::BatchStatus::NotSupported if config.protocol == ProtocolMode::Auto => {}
             batch::BatchStatus::NotSupported => {

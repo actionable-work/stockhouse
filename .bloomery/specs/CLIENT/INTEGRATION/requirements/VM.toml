@@ -384,3 +384,58 @@ type = "event"
 trigger = "the fake server answers the next v2 batch request 429 with `Retry-After: 1`"
 system = "installed client"
 action = "resend the identical request after about one second and complete the upload with the record attempts unchanged"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-036"
+title = "A closure uploads through a capping proxy"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "a closure of about twenty small paths and one path of about 150 MiB is queued with protocol v3 available and the fake refusing bodies over 100 000 000 bytes"
+system = "installed client"
+action = "upload and publish it with small NAR batches for the small paths and a chunked transfer for the large one, every request body at most 32 MiB and no 413"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-037"
+title = "A rebuilt large path sends only changed chunks"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "a variant of the uploaded large path that differs in one small file is queued"
+system = "installed client"
+action = "upload it sending only that file's chunks and the recipe pieces, a small fraction of the NAR size"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-038"
+title = "A v2-only server gets v2 transfers"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the fake server offers only `[1, 2]`"
+system = "installed client"
+action = "upload a new closure with `v2/nar` transfers after a protocol probe and send no `v3/` request"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-039"
+title = "A cut-off chunk upload resumes"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the fake server closes the connection after storing eight chunks of the first chunk upload, and in a second run the uploader is stopped during the large transfer and restarted"
+system = "installed client"
+action = "complete the path with every chunk's bytes received at most twice in total and, after the restart, upload only chunks the fake does not yet hold"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-040"
+title = "A verifying completion is repeated"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the fake server answers the next completion `202 verifying` with `Retry-After: 1`"
+system = "installed client"
+action = "send the identical completion again after about one second and publish the path without another chunk upload"

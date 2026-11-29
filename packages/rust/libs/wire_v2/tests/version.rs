@@ -94,32 +94,32 @@ fn unexpected_and_oversized_probes_are_distinct() {
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-NEGOTIATE-006"))]
 #[test]
 fn selection_obeys_the_mode() {
-    use ProtocolMode::{Auto, V1, V2};
-    for (offered, automatic, required) in [
+    use ProtocolMode::{Auto, V1, V2, V3};
+    let missing = Err(VersionError::NotOffered);
+    for (offered, automatic, v2, v3) in [
         (
             &[][..],
             Err(VersionError::NoCommonVersion),
-            Err(VersionError::NotOffered),
+            missing,
+            missing,
         ),
-        (&[1][..], Ok(1), Err(VersionError::NotOffered)),
-        (&[2][..], Ok(2), Ok(2)),
-        (&[1, 2, 3][..], Ok(2), Ok(2)),
-        (
-            &[3][..],
-            Err(VersionError::NoCommonVersion),
-            Err(VersionError::NotOffered),
-        ),
+        (&[1][..], Ok(1), missing, missing),
+        (&[2][..], Ok(2), Ok(2), missing),
+        (&[1, 2][..], Ok(2), Ok(2), missing),
+        (&[1, 2, 3][..], Ok(3), Ok(2), Ok(3)),
+        (&[3][..], Ok(3), missing, Ok(3)),
     ] {
         assert_eq!(select_version(V1, offered), Ok(1));
         assert_eq!(select_version(Auto, offered), automatic);
-        assert_eq!(select_version(V2, offered), required);
+        assert_eq!(select_version(V2, offered), v2);
+        assert_eq!(select_version(V3, offered), v3);
     }
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-NEGOTIATE-007"))]
 #[test]
 fn wire_versions_do_not_version_local_formats() {
-    assert_eq!(WIRE_VERSIONS, [1, 2]);
+    assert_eq!(WIRE_VERSIONS, [1, 2, 3]);
     assert_eq!(PROTOCOL_VERSION, 1);
     let mut declare = DeclareBatch::new();
     declare

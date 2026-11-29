@@ -1,8 +1,11 @@
 use crate::group::{Closure, Group, GroupJobs};
 use crate::known::Known;
 use crate::outcome::{failure, waiting};
-use crate::transfer::CallAuth;
-use std::{sync::Arc, time::Duration};
+use crate::transfer::{CallAuth, Transfer, V2Transfer};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use stockhouse_auth::{Clock, SystemClock};
 use stockhouse_ingest::{RetryKind, UploadJob, UploadOutcome, Uploader};
 use stockhouse_proto::StorePath;
@@ -12,9 +15,13 @@ use stockhouse_wire_v2::ProtocolMode;
 /// Chooses one upload protocol for each worker batch.
 pub struct ServerBackend {
     pub(crate) v1: ServerUploader,
-    negotiator: Negotiator,
+    pub(crate) negotiator: Negotiator,
+    pub(crate) mode: ProtocolMode,
+    v3: Option<Box<dyn Transfer>>,
     pub(crate) max_inflight: usize,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) started: Instant,
+    pub(crate) injected_time: bool,
     pub(crate) sleep: Arc<dyn Fn(Duration) + Send + Sync>,
 }
 
@@ -22,11 +29,22 @@ impl ServerBackend {
     pub fn new(v1: ServerUploader, protocol: ProtocolMode, max_inflight: usize) -> Self {
         Self {
             v1,
-            negotiator: Negotiator::new(protocol),
+            negotiator: Negotiator::for_v2(protocol),
+            mode: protocol,
+            v3: None,
             max_inflight: max_inflight.clamp(1, 16),
             clock: Arc::new(SystemClock),
+            started: Instant::now(),
+            injected_time: false,
             sleep: Arc::new(std::thread::sleep),
         }
+    }
+
+    /// Provides a transfer engine for protocol v3 selections.
+    pub fn with_v3(mut self, engine: impl Transfer + 'static) -> Self {
+        self.negotiator = Negotiator::new(self.mode);
+        self.v3 = Some(Box::new(engine));
+        self
     }
 
     /// Injects time and the resend wait for component tests.
@@ -37,6 +55,7 @@ impl ServerBackend {
         sleep: Arc<dyn Fn(Duration) + Send + Sync>,
     ) -> Self {
         self.clock = clock;
+        self.injected_time = true;
         self.sleep = sleep;
         self
     }
@@ -56,7 +75,11 @@ impl Uploader for ServerBackend {
             .version(self.v1.endpoint(), self.clock.now())
         {
             Ok(1) => self.v1.upload_batch(jobs),
-            Ok(2) => self.v2(jobs),
+            Ok(2) => self.grouped(jobs, &V2Transfer),
+            Ok(3) => self.grouped(
+                jobs,
+                self.v3.as_deref().expect("v3 has its transfer engine"),
+            ),
             Ok(_) => unreachable!("the negotiator only selects implemented versions"),
             Err(error) => {
                 let outcome = if error.is_credential_error() {
@@ -84,7 +107,7 @@ impl ServerBackend {
         Ok(closure)
     }
 
-    fn v2(&self, jobs: &[UploadJob]) -> Vec<UploadOutcome> {
+    fn grouped(&self, jobs: &[UploadJob], engine: &dyn Transfer) -> Vec<UploadOutcome> {
         let auth = CallAuth::default();
         let mut known = Known::default();
         let mut outcomes = vec![None; jobs.len()];
@@ -99,21 +122,27 @@ impl ServerBackend {
                 }
             };
             if !plan.fits(&closure, self.v1.max_closure_paths()) {
-                self.run_group(std::mem::take(&mut plan), &auth, &mut known, &mut outcomes);
-                if auth.withdrawn() {
+                self.run_group(
+                    std::mem::take(&mut plan),
+                    &auth,
+                    &mut known,
+                    &mut outcomes,
+                    engine,
+                );
+                if auth.withdrawn().is_some() {
                     break;
                 }
                 auth.next_group();
             }
             plan.add(index, root, closure);
         }
-        if !plan.is_empty() && !auth.withdrawn() {
-            self.run_group(plan, &auth, &mut known, &mut outcomes);
+        if !plan.is_empty() && auth.withdrawn().is_none() {
+            self.run_group(plan, &auth, &mut known, &mut outcomes, engine);
         }
-        if auth.withdrawn() {
+        if auth.withdrawn().is_some() {
             self.negotiator.forget();
         }
-        self.finish(jobs, outcomes)
+        self.finish(jobs, outcomes, auth.withdrawn().unwrap_or(2))
     }
 
     fn run_group(
@@ -122,10 +151,12 @@ impl ServerBackend {
         auth: &CallAuth,
         known: &mut Known,
         outcomes: &mut [Option<UploadOutcome>],
+        engine: &dyn Transfer,
     ) {
         let GroupJobs { facts, jobs } = plan;
         match Group::new(self, auth, known, facts) {
             Ok(mut group) => {
+                group.transfer_engine = engine;
                 group.run();
                 for job in jobs {
                     outcomes[job.index] = Some(group.outcome(&job));
@@ -143,6 +174,7 @@ impl ServerBackend {
         &self,
         jobs: &[UploadJob],
         outcomes: Vec<Option<UploadOutcome>>,
+        withdrawn_version: u16,
     ) -> Vec<UploadOutcome> {
         jobs.iter()
             .zip(outcomes)
@@ -151,7 +183,7 @@ impl ServerBackend {
                     waiting(&job.store_path)
                 }
                 Some(outcome) => outcome,
-                None => crate::outcome::withdrawn(&job.store_path),
+                None => crate::outcome::withdrawn(&job.store_path, withdrawn_version),
             })
             .collect()
     }

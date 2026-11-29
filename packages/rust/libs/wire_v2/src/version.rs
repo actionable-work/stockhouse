@@ -4,7 +4,7 @@ use std::fmt;
 use stockhouse_wire::ReplyError;
 
 /// Wire versions accepted by this client.
-pub const WIRE_VERSIONS: [u16; 2] = [1, 2];
+pub const WIRE_VERSIONS: [u16; 3] = [1, 2, 3];
 /// Maximum size of a probe response that has a body to parse.
 pub const MAX_PROBE_REPLY: usize = 4 * 1024;
 
@@ -16,6 +16,7 @@ pub enum ProtocolMode {
     Auto,
     V1,
     V2,
+    V3,
 }
 
 /// The server and client could not agree on a version.
@@ -40,11 +41,21 @@ impl std::error::Error for VersionError {}
 pub fn select_version(mode: ProtocolMode, offered: &[u16]) -> Result<u16, VersionError> {
     match mode {
         ProtocolMode::V1 => Ok(1),
-        _ if offered.contains(&2) => Ok(2),
-        ProtocolMode::V2 => Err(VersionError::NotOffered),
-        ProtocolMode::Auto if offered.contains(&1) => Ok(1),
-        ProtocolMode::Auto => Err(VersionError::NoCommonVersion),
+        ProtocolMode::V2 => required_version(2, offered),
+        ProtocolMode::V3 => required_version(3, offered),
+        ProtocolMode::Auto => WIRE_VERSIONS
+            .into_iter()
+            .rev()
+            .find(|version| offered.contains(version))
+            .ok_or(VersionError::NoCommonVersion),
     }
+}
+
+fn required_version(version: u16, offered: &[u16]) -> Result<u16, VersionError> {
+    offered
+        .contains(&version)
+        .then_some(version)
+        .ok_or(VersionError::NotOffered)
 }
 
 /// Result of probing a server for its supported versions.

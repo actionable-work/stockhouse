@@ -1,0 +1,27 @@
+[dependencies]
+reqwest.workspace = true
+stockhouse-auth.workspace = true
+stockhouse-chunk.workspace = true
+stockhouse-credentials.workspace = true
+stockhouse-ingest.workspace = true
+stockhouse-proto.workspace = true
+stockhouse-upload.workspace = true
+stockhouse-upload-v2.workspace = true
+stockhouse-wire.workspace = true
+stockhouse-wire-v2.workspace = true
+stockhouse-wire-v3.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+serde_json.workspace = true
+stockhouse-test-support.workspace = true
+stockhouse-upload-fake.workspace = true
+
+[package]
+description = "Stockhouse protocol v3 upload backend"
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-upload-v3"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true

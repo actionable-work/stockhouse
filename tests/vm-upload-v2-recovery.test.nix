@@ -2,6 +2,7 @@
 args:
 (import ./lib/vm.nix args).story "upload-v2-recovery" {
   backend = "server";
+  fakeProtocol = "v2";
   passthru.bloomery = [
     "CLIENT-INTEGRATION-VM-033"
     "CLIENT-INTEGRATION-VM-034"

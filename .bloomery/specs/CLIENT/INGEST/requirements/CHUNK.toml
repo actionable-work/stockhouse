@@ -1,0 +1,221 @@
+group = "CHUNK"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-001"
+title = "Chunked transfers make one bounded pass"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunked transfer runs"
+system = "chunked transfer"
+action = "read one dump through the NAR parser, verifier and profile chunker, collect windows of at most 16 MiB or 1024 distinct identities, and stop reading the dump while a window is flushed"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-002"
+title = "Windows ask before they upload"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a window is flushed"
+system = "chunked transfer"
+action = "send its distinct identities not yet confirmed in the pass in one `POST v3/chunks/missing`, then exactly the identities reported missing with their bytes in one `POST v3/chunks`, sending no upload when none is missing"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-003"
+title = "A chunk reported missing is always uploaded"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the server reports missing a chunk this client uploaded earlier, or one another tenant holds"
+system = "chunked transfer"
+action = "upload it again, keeping no local record of chunk possession"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-004"
+title = "Local mismatches send no completion"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunked transfer's dump ends with a size or SHA-256 that differs from the declaration, or is not a valid NAR"
+system = "chunked transfer"
+action = "return `Rejected` with `local NAR does not match its NarHash` or `local NAR is not a valid NAR` and send no completion request"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-005"
+title = "Recipe pieces join the windows"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunked transfer builds a recipe from a streaming dump"
+system = "chunked transfer"
+action = "add each recipe piece to the window as soon as it is complete and its literal lengths are known, add the last partial piece after the dump has verified, and flush the last window before the completion request"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-006"
+title = "The mark precedes completion"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunked transfer sends its completion"
+system = "chunked transfer"
+action = "have the path's `nar_sent` mark durable before the first completion request starts"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-007"
+title = "Successful completions map to path states"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `verified`, `present` or `published`"
+system = "chunked transfer"
+action = "treat `verified` as ready to publish and `present` and `published` as server-confirmed"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-008"
+title = "Verifying completions are repeated until the deadline"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `Verifying`"
+system = "chunked transfer"
+action = "send the identical completion again after `clamp(retry_after, 1, 30)` seconds or 5 seconds without `Retry-After`, until `request_timeout_secs + ceil(nar_size / 16 MiB)` seconds of monotonic elapsed time, capped at 3600, after the first completion request, with the final wait capped by the deadline, then end the path as uncertain with `nar_sent` kept"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-009"
+title = "Missing chunks trigger one more pass"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `MissingChunks`"
+system = "chunked transfer"
+action = "end the path as `Retry(Transient, \"protocol violation\")` when a name is neither a piece nor a chunk of the recipe, otherwise run one fresh pass and complete again, and end the path as transient on a second `MissingChunks`"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-010"
+title = "Chunk hash mismatches are protocol violations"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk upload result is `hash_mismatch`"
+system = "chunked transfer"
+action = "end the path as `Retry(Transient, \"<path>: protocol violation\")`"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-011"
+title = "Dropped chunk requests resume by asking"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a presence or chunk upload request is answered `Busy` or `Unavailable`, or fails with a transport error or timeout"
+system = "chunked transfer"
+action = "resend a presence query identically, or wait, query the upload's identities again and upload only those still missing, at most twice with the batch waits, and then end the path as transient"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-012"
+title = "Interrupted chunked transfers resume in a later job"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a job ends during a chunked transfer and a later job uploads the same path"
+system = "server backend"
+action = "reconcile the marked path through `v2/status`, dump it again and upload only the chunks the server still reports missing, with the queue format and `uploads/` entries unchanged"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-013"
+title = "Chunk request failures map to path results"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a presence or chunk upload request is answered `Refused(BadRequest)`, `Refused(TooLarge)` or a `ReplyError`"
+system = "chunked transfer"
+action = "end the path as `Retry(Transient)` naming the route and the code or reply error, never rejecting it"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-014"
+title = "Chunk requests have size-scaled timeouts"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a presence, chunk upload, completion or small batch request is sent"
+system = "v3 transfers"
+action = "apply `request_timeout_secs + ceil(body / 256 KiB)` seconds to presence, chunk upload and small batch requests, and `request_timeout_secs` to each completion request, capped by the remaining deadline for polls after `Verifying`"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-015"
+title = "Completion refusals reject the path"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `verification_failed`, `conflict`, `too_large` or `bad_request`"
+system = "chunked transfer"
+action = "return `Rejected(\"<path>: <code>\")`"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-016"
+title = "Completion quota refusals end as quota"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `quota_exceeded`"
+system = "chunked transfer"
+action = "end only that path as quota"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-017"
+title = "Forgotten uploads are declared again after completion"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `unknown_upload`"
+system = "chunked transfer"
+action = "call `clear_nar_sent` and rework the path in the next round with a new declaration"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-018"
+title = "Completion outages end uncertain"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is answered `Busy` or `Unavailable`, or fails with a transport error or timeout, three times in a row"
+system = "chunked transfer"
+action = "resend it identically under the batch resend rule and then end the path as uncertain with `nar_sent` kept"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-019"
+title = "Staging full narrows chunked transfers"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk upload result is `staging_full`"
+system = "chunked transfer"
+action = "start further chunked transfers in the group only when none is running, wait with the batch waits, query and upload the still-missing entries at most twice, then end the path as `Retry(Transient, \"<path>: staging full\")`"
+
+[[requirements]]
+id = "CLIENT-INGEST-CHUNK-020"
+title = "Malformed completion replies end uncertain"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the completion reply classifier returns a `ReplyError`"
+system = "chunked transfer"
+action = "end the path as uncertain with `nar_sent` kept"

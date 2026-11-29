@@ -1,0 +1,56 @@
+group = "SMALL"
+
+[[requirements]]
+id = "CLIENT-INGEST-SMALL-001"
+title = "Small NARs are verified before the batch is sent"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a small batch transfer starts"
+system = "small batch transfer"
+action = "dump each NAR into memory through the verifier, reject a mismatching one and end one whose dump fails as transient, leaving both out, and send no request when no entry remains"
+
+[[requirements]]
+id = "CLIENT-INGEST-SMALL-002"
+title = "The marks precede the small batch body"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a small batch is sent"
+system = "small batch transfer"
+action = "have every remaining entry's `nar_sent` mark durable before the first body byte"
+
+[[requirements]]
+id = "CLIENT-INGEST-SMALL-003"
+title = "Small batch results map per path"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a small batch is answered with results"
+system = "small batch transfer"
+action = "treat each entry's `verified` as ready to publish, `present` and `published` as server-confirmed, `verification_failed`, `conflict` and `too_large` as rejected, `quota_exceeded` as quota and `unknown_upload` as `clear_nar_sent` and rework"
+
+[[requirements]]
+id = "CLIENT-INGEST-SMALL-004"
+title = "Lost small batch replies are reconciled later"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a small batch is answered `Busy` or `Unavailable`, or fails with a transport error, a timeout or a `ReplyError`"
+system = "small batch transfer"
+action = "end every entry as transient when this happened before the body was fully sent and as uncertain after, keeping `nar_sent`, never resend the batch in the group, and have the next job query the entries with `v2/status` before any transfer"
+
+[[requirements]]
+id = "CLIENT-INGEST-SMALL-005"
+title = "Small batch refusals are transient"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a small batch is answered `Refused(BadRequest)` or `Refused(TooLarge)`"
+system = "small batch transfer"
+action = "end every entry as `Retry(Transient, \"<path>: POST v3 nars: <code>\")` with `nar_sent` kept"

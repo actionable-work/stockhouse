@@ -1,0 +1,78 @@
+group = "RECIPE"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-001"
+title = "The client builds the canonical recipe"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a recipe is built from a valid NAR"
+system = "`NarRecipe::from_nar`"
+action = "emit `SHRECIP1` and then, in NAR order, one chunk segment per profile chunk of every non-empty regular file and literal segments for all other bytes, merging adjacent framing and splitting literals at 1 MiB"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-002"
+title = "A recipe rebuilds its NAR exactly"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a recipe built from a NAR is rebuilt from its literals and chunks"
+system = "recipe rebuild"
+action = "reproduce exactly the NAR's bytes, so the sum of the segment lengths equals its size"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-003"
+title = "Recipes parse strictly"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "recipe input is parsed"
+system = "`NarRecipe::parse`"
+action = "check in order and return `RecipeError::TooLarge` over 256 MiB without reading further, `BadMagic` for a magic other than `SHRECIP1`, `InvalidTag { offset }` for a tag other than `L` or `C`, `InvalidLength { offset }` for a length of 0 or over 1 MiB, and `Truncated` for a cut-off segment or no segment"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-004"
+title = "Recipes are bounded"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "building a recipe passes 256 MiB"
+system = "`NarRecipe::from_nar`"
+action = "stop and return `RecipeError::TooLarge` without consuming the rest of the NAR"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-005"
+title = "The NAR parser accepts only the Nix grammar"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a byte stream that is not a NAR in the grammar Nix writes is parsed"
+system = "`NarParser`"
+action = "return `NarError::BadMagic`, `Malformed { offset }`, `Truncated` or `TrailingData` for a wrong magic, a grammar or padding violation, an early end or bytes after the root node"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-006"
+title = "Recipes travel as fixed pieces"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a recipe is split for transfer"
+system = "recipe piece encoder"
+action = "split its bytes at fixed 1 MiB offsets into `n = ceil(len / 1 MiB)` pieces, at most 256, every piece but the last exactly 1 MiB and the last `len - (n - 1) MiB`, each with its `ChunkId`, emitting each piece as soon as it is full and its literal lengths are known without accumulating the emitted pieces"
+
+[[requirements]]
+id = "CLIENT-PROTO-RECIPE-007"
+title = "The published recipe vectors reproduce"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "the published single-file and directory vector NARs are processed"
+system = "NAR parser, recipe builder and pieces"
+action = "produce the published NAR sizes and SHA-256 digests, recipe bytes and sizes, and piece identities"

@@ -13,11 +13,14 @@ args: let
     protocol = "v1";
     maxInflightNars = 1;
   });
+  v3Output = withUpload {protocol = "v3";};
+  v3 = configFile v3Output;
+  v3Lease = lib.last (lib.splitString " " v3Output.systemd.services.stockhouse-lease.serviceConfig.ExecStart);
   uploaderFile = configFile (withUpload {});
 in {
   module-upload-protocol = assert hasFailure (withUpload {maxInflightNars = 0;}) "maxInflightNars";
   assert hasFailure (withUpload {maxInflightNars = 17;}) "maxInflightNars";
-  assert !(builtins.tryEval (withUpload {protocol = "v3";}).services.stockhouse.uploader.protocol).success;
+  assert !(builtins.tryEval (withUpload {protocol = "v4";}).services.stockhouse.uploader.protocol).success;
     m.check "module-upload-protocol" {
       passthru.bloomery = [
         "CLIENT-INTEGRATION-MODULE-027"
@@ -28,6 +31,8 @@ in {
         grep -qx 'max_inflight_nars = 4' ${uploaderFile}
         grep -qx 'protocol = "v2"' ${explicit}
         grep -qx 'max_inflight_nars = 16' ${explicit}
+        grep -qx 'protocol = "v3"' ${v3}
+        grep -qx 'protocol = "v3"' ${v3Lease}
         grep -qx 'protocol = "v1"' ${v1}
         grep -qx 'max_inflight_nars = 1' ${v1}
       '';

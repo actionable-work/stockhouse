@@ -8,3 +8,4 @@ mod phases;
 mod transfer;
 
 pub use dispatch::ServerBackend;
+pub use transfer::{GroupCtx, SendPath, Transfer, TransferResult};

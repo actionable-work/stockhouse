@@ -123,7 +123,7 @@ in `/`; and
 derives its private tier from `proxy.private.url`, so the audience check of
 the uploader and lease client passes by construction.
 
-`uploader.protocol` (`"auto"`, `"v1"` or `"v2"`, default `"auto"`) is
+`uploader.protocol` (`"auto"`, `"v1"`, `"v2"` or `"v3"`, default `"auto"`) is
 written as `protocol` into both the generated server backend and the lease
 configuration, so the uploader and the lease client always speak the same
 protocol family. `uploader.maxInflightNars` (an integer from 1 to 16,
@@ -303,8 +303,8 @@ The flake exposes outputs for `x86_64-linux` only.
 
 ## VM qualification
 
-The VM tests are eleven stories
-(`tests/vm-{proxy,substitution,durability,lifecycle,signin,refresh,upload,upload-recovery,lease,upload-v2,upload-v2-recovery}.test.nix`),
+The VM tests are thirteen stories
+(`tests/vm-{proxy,substitution,durability,lifecycle,signin,refresh,upload,upload-recovery,lease,upload-v2,upload-v2-recovery,upload-v3,upload-v3-recovery}.test.nix`),
 each run once on the shared NixOS node in `tests/lib/vm.nix`. The node uses
 the default `nix.package` from the flake's pinned nixpkgs revision for both
 the Nix client and daemon. The proxy story verifies both executables.
@@ -418,4 +418,44 @@ the server-backend node without `v1-only`:
   and restarted, and the uploads keep their identities
   and are reconciled with `v2/status` before any NAR is resent; `busy-once`
   delays the group without consuming a record attempt.
+
+### Protocol v3 stories
+
+With protocol v3 the upload fake moves to Rust: the test-only crate
+`stockhouse-upload-fake` (`packages/rust/libs/upload_fake`, `publish =
+false`) implements v1, v2 and v3 from this repository's specs, including
+every control file of the Python fake with unchanged meaning, and the thin
+binary `stockhouse-upload-fake` (`packages/rust/bins/stockhouse-upload-fake`,
+under the binary rules) replaces `tests/lib/upload_server.py` in every VM
+story. The same library is the in-process fake of the component tests and
+carries the conformance tests of the protocol's server rules
+(`CLIENT-PROTO-SERVER-*`), so one model serves all three. It offers
+`[1, 2, 3]` unless the control file `v2-only` exists (then `[1, 2]` and 404
+for every `v3/` route) or `v1-only` exists. It keeps chunk possession per
+tenant on disk for two tenant bases (`/t/1/` and `/t/2/`), verifies every
+chunk's identity, applies the completion order, rebuilds each completed NAR
+from its recipe and checks the NAR grammar, NarHash and NarSize, answers
+small NAR batches per entry, and logs one line per request with its body
+size and one line per chunk entry. The control file `body-cap` (a decimal
+byte count) makes it answer any request whose body is larger with a 413
+and a non-JSON body before reading it, as a capping proxy does;
+`drop-chunks-after-<n>` makes it close the connection after storing `n`
+chunks of the next chunk upload; `verifying-once` makes it answer the next
+completion `202 verifying` with `Retry-After: 1`.
+
+`tests/vm-upload-v3.test.nix` and `tests/vm-upload-v3-recovery.test.nix`:
+
+- `upload-v3`: with `body-cap` at 100 000 000, a closure of about twenty
+  small paths and one path of about 150 MiB uploads with one probe, v2
+  declare and publish batches, small NAR batches for the small paths and a
+  chunked transfer for the large one, with no request body over 32 MiB.
+  A second build that changes one small file inside the large path sends
+  only the chunks of that file and the recipe. With `v2-only` the next
+  upload uses v2 transfers and no `v3/` request.
+- `upload-v3-recovery`: with `drop-chunks-after-8` the first chunk upload
+  of the large path is cut off; the client resumes and the fake receives
+  each chunk's bytes at most twice in total. The uploader is stopped during
+  the large transfer and restarted, and the next job uploads only chunks
+  the fake does not yet hold. `verifying-once` makes the client repeat the
+  completion once and complete without another chunk upload.
 

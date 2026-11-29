@@ -1,0 +1,166 @@
+group = "V3"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-001"
+title = "Auto mode prefers protocol v3"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the server backend runs with `protocol = \"auto\"` against a server offering `[1, 2, 3]`"
+system = "server backend"
+action = "upload with the v3 transfer and the v2 control routes"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-002"
+title = "Protocol v3 mode requires v3"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the server backend runs with `protocol = \"v3\"` and the probe does not offer 3"
+system = "server backend"
+action = "return `Retry(Transient, \"server does not offer protocol v3\")` for every job of the call, sending no upload request"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-003"
+title = "Protocol v2 mode stays on v2"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the server backend runs with `protocol = \"v2\"` against a server offering `[1, 2, 3]`"
+system = "server backend"
+action = "upload exactly as protocol v2, sending no v3 request"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-004"
+title = "v3 keeps the v2 control requests"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a group is uploaded with protocol 3 selected"
+system = "v3 group engine"
+action = "reconcile, declare and publish with `v2/status`, `v2/declare` and `v2/publish` and their v2 rules, replacing only the transfer phase"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-005"
+title = "A disappearing v3 route stops a v3-mode call"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 request is answered `NotSupported` under `protocol = \"v3\"`"
+system = "v3 group engine"
+action = "drop the selected version, start no further request in the call, keep running transfer results and incomplete paths' `nar_sent` marks, return `Retry(Transient)` naming `protocol v3 not available` for later unstarted jobs, and probe again before the next `upload_batch` call"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-006"
+title = "Transfers are split by size"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a round's paths to send are dispatched"
+system = "v3 transfer phase"
+action = "dispatch in upload order, adding each path of at most 1 MiB `nar_size` to the current small batch and dispatching it when `SmallBatch::push` returns `BatchFull` or no further path of the round remains, and dispatching every larger path as one chunked transfer"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-007"
+title = "Transfers share the in-flight bound"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "chunked transfers and small batches run"
+system = "v3 transfer phase"
+action = "run at most `max_inflight_nars` of them at once, each small batch or chunked transfer taking one slot, and continue the others when one fails"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-008"
+title = "Oversized recipes fall back to the v2 transfer"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunked transfer's recipe passes 256 MiB"
+system = "chunked transfer"
+action = "stop the pass, kill and reap the dump, send no completion, and transfer the path with `PUT v2/nar/<id>` and its v2 reply table in the same slot"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-009"
+title = "Leases use the v2 batch under v3"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the lease client selects protocol version 3"
+system = "lease client"
+action = "renew every resolved slot with one `POST v2/leases` under its v2 rules"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-010"
+title = "v3 transfers keep per-path bounds"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a hostile fake server answers every v3 request so as to ask for more work"
+system = "v3 group engine"
+action = "send each path in at most two transfers per group, each with at most two chunk passes and two completion requests besides identical resends, `Verifying` repeats within the completion deadline and the single retry after a successful invalidate"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-011"
+title = "Auto mode uses v2 against a v2 server"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the server backend runs with `protocol = \"auto\"` against a server offering `[1, 2]`"
+system = "server backend"
+action = "upload exactly as protocol v2, sending no v3 request"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-012"
+title = "A refused v3 route selects v2 in auto mode"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 request is answered `NotSupported` under `protocol = \"auto\"` while the probe offered 3"
+system = "v3 group engine"
+action = "log a warning, end the refused path as `Retry(Transient, \"<path>: protocol v3 not available\")`, transfer the group's untransferred paths with v2, and use version 2 for later calls until the selection window of the probe ends"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-013"
+title = "v3 mode leases need v3"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the lease client runs with `protocol = \"v3\"` and the probe does not offer 3"
+system = "lease client"
+action = "send no renewal and exit 75 with every slot failed"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-014"
+title = "A proxy refusal of a fallback NAR is permanent"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a v2 fallback NAR transfer under protocol 3 is answered 413 with a body that is not the protocol's `too_large` JSON"
+system = "chunked transfer"
+action = "return `Rejected(\"<path>: NAR exceeds the server's proxy body limit\")`"
+
+[[requirements]]
+id = "CLIENT-INGEST-V3-015"
+title = "Client memory is bounded per slot"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "v3 transfers run"
+system = "v3 transfer phase"
+action = "hold at most 32 MiB of verified NARs per small batch, and per chunked transfer at most 18 MiB of buffered payload including dump reads, chunking, recipe assembly and a window of at most 16 MiB, keeping recipe pieces only in the current window or assembly scratch and streaming raw NAR bytes through the dump buffers"

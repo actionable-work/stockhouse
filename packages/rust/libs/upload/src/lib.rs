@@ -22,4 +22,5 @@ pub use nar::{CHUNK, Dump, DumpFailure, NarReader};
 
 pub use negotiate::{NegotiationFailure, Negotiator, PROBE_TTL_SECS};
 pub use resend::{BatchFailure, BatchRequest};
-pub use transport::RequestFailure;
+pub use stockhouse_upload_stream::STREAM_BLOCK;
+pub use transport::{RequestFailure, classified_exchange, classified_stream};

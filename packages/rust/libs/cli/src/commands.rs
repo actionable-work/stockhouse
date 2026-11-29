@@ -12,7 +12,7 @@ use stockhouse_lease::{LeaseConfig, effective_uid, run_lease};
 use stockhouse_proto::PROTOCOL_VERSION;
 use stockhouse_proxy::ProxyConfig;
 use stockhouse_upload::{ServerEndpoint, ServerUploader};
-use stockhouse_upload_v2::ServerBackend;
+use stockhouse_upload_v3::ServerBackend;
 
 pub(crate) const EXIT_FAILURE: u8 = 1;
 

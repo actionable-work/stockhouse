@@ -1,7 +1,9 @@
 [workspace]
 members = [
   "packages/rust/bins/stockhouse",
+  "packages/rust/bins/stockhouse-upload-fake",
   "packages/rust/libs/auth",
+  "packages/rust/libs/chunk",
   "packages/rust/libs/cli",
   "packages/rust/libs/credentials",
   "packages/rust/libs/ingest",
@@ -13,21 +15,28 @@ members = [
   "packages/rust/libs/test_support",
   "packages/rust/libs/token_store",
   "packages/rust/libs/upload",
+  "packages/rust/libs/upload_fake",
+  "packages/rust/libs/upload_fake_core",
+  "packages/rust/libs/upload_stream",
   "packages/rust/libs/upload_v2",
+  "packages/rust/libs/upload_v3",
   "packages/rust/libs/uploader_config",
   "packages/rust/libs/wire",
   "packages/rust/libs/wire_v2",
+  "packages/rust/libs/wire_v3",
 ]
 resolver = "2"
 
 [workspace.dependencies]
 base64 = { default-features = false, features = ["alloc"], version = "=0.22.1" }
+blake3 = { default-features = false, features = ["std"], version = "=1.8.7" }
 bytes = { default-features = false, features = ["std"], version = "=1.12.1" }
 chacha20poly1305 = { default-features = false, features = [
   "alloc",
   "zeroize",
 ], version = "=0.11.0" }
 ed25519-dalek = { default-features = false, version = "=3.0.0" }
+fastcdc = { default-features = false, version = "=5.0.0" }
 form_urlencoded = { default-features = false, features = [
   "alloc",
 ], version = "=1.2.2" }
@@ -45,6 +54,7 @@ hyper-util = { default-features = false, features = [
   "tokio",
 ], version = "=0.1.21" }
 libc = { default-features = false, version = "=0.2.191" }
+md5 = { default-features = false, package = "md-5", version = "=0.11.0" }
 reqwest = { default-features = false, features = [
   "rustls",
   "stream",
@@ -58,6 +68,7 @@ serde_json = { default-features = false, features = [
 ], version = "=1.0.154" }
 sha2 = { default-features = false, version = "=0.11.1" }
 stockhouse-auth = { default-features = false, path = "packages/rust/libs/auth" }
+stockhouse-chunk = { default-features = false, path = "packages/rust/libs/chunk" }
 stockhouse-cli = { default-features = false, path = "packages/rust/libs/cli" }
 stockhouse-credentials = { default-features = false, path = "packages/rust/libs/credentials" }
 stockhouse-ingest = { default-features = false, path = "packages/rust/libs/ingest" }
@@ -69,10 +80,15 @@ stockhouse-signin = { default-features = false, path = "packages/rust/libs/signi
 stockhouse-test-support = { default-features = false, path = "packages/rust/libs/test_support" }
 stockhouse-token-store = { default-features = false, path = "packages/rust/libs/token_store" }
 stockhouse-upload = { default-features = false, path = "packages/rust/libs/upload" }
+stockhouse-upload-fake = { default-features = false, path = "packages/rust/libs/upload_fake" }
+stockhouse-upload-fake-core = { default-features = false, path = "packages/rust/libs/upload_fake_core" }
+stockhouse-upload-stream = { default-features = false, path = "packages/rust/libs/upload_stream" }
 stockhouse-upload-v2 = { default-features = false, path = "packages/rust/libs/upload_v2" }
+stockhouse-upload-v3 = { default-features = false, path = "packages/rust/libs/upload_v3" }
 stockhouse-uploader-config = { default-features = false, path = "packages/rust/libs/uploader_config" }
 stockhouse-wire = { default-features = false, path = "packages/rust/libs/wire" }
 stockhouse-wire-v2 = { default-features = false, path = "packages/rust/libs/wire_v2" }
+stockhouse-wire-v3 = { default-features = false, path = "packages/rust/libs/wire_v3" }
 tokio = { default-features = false, features = [
   "fs",
   "io-util",

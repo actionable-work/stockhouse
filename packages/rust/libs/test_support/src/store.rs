@@ -62,10 +62,15 @@ impl Store {
 
     /// Adds a path with a NAR of `size` bytes and the given references.
     pub fn add_sized(&mut self, label: &str, refs: &[&StorePath], size: usize) -> StorePath {
-        let path = store_path(label);
-        let nar: Vec<u8> = (0..size)
+        let nar = (0..size)
             .map(|i| (i % 251) as u8 ^ label.len() as u8)
             .collect();
+        self.add_bytes(label, refs, nar)
+    }
+
+    /// Adds a path whose dump is the supplied NAR.
+    pub fn add_bytes(&mut self, label: &str, refs: &[&StorePath], nar: Vec<u8>) -> StorePath {
+        let path = store_path(label);
         std::fs::create_dir_all(self.on_disk(&path)).unwrap();
         std::fs::write(self.dir.join("nar").join(path.hash().as_str()), &nar).unwrap();
         self.entries.push(Entry {

@@ -20,10 +20,10 @@ pub(crate) fn waiting(path: &StorePath) -> UploadOutcome {
     )
 }
 
-pub(crate) fn withdrawn(path: &StorePath) -> UploadOutcome {
+pub(crate) fn withdrawn(path: &StorePath, version: u16) -> UploadOutcome {
     UploadOutcome::Retry(
         RetryKind::Transient,
-        format!("{path}: protocol v2 not available"),
+        format!("{path}: protocol v{version} not available"),
     )
 }
 
@@ -53,14 +53,16 @@ impl Group<'_> {
         if let Some(error) = self.auth.credential_error() {
             return UploadOutcome::Deferred(error);
         }
-        if self.auth.withdrawn() {
-            return withdrawn(&job.root);
+        let retry = retries.into_iter().flatten().next().cloned();
+        if let Some(version) = self.auth.withdrawn() {
+            if version == 3
+                && let Some(retry) = retry
+            {
+                return retry;
+            }
+            return withdrawn(&job.root, version);
         }
-        retries
-            .into_iter()
-            .flatten()
-            .next()
-            .cloned()
+        retry
             .or_else(|| self.local_error.clone())
             .unwrap_or_else(|| waiting(&job.root))
     }

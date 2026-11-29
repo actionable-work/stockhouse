@@ -6,6 +6,7 @@ stockhouse-auth = { workspace = true }
 stockhouse-credentials = { workspace = true }
 stockhouse-ingest = { workspace = true }
 stockhouse-proto = { workspace = true }
+stockhouse-upload-stream = { workspace = true }
 stockhouse-wire = { workspace = true }
 stockhouse-wire-v2 = { workspace = true }
 

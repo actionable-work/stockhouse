@@ -214,8 +214,8 @@ failing backend only delays records; it never touches the build.
   where `destination` must be an absolute `file://` URL. Exit status 0 is
   `Uploaded`; anything else is `Retry(Transient)` with at most 512 bytes of
   stderr. It passes no credential and contacts no server.
-- `server`: authenticated upload to the private tier with protocol v1 or
-  v2 (below), selected by the `protocol` setting. It lives in the `stockhouse-upload` crate behind the same
+- `server`: authenticated upload to the private tier with protocol v1, v2
+  or v3 (below), selected by the `protocol` setting. It lives in the `stockhouse-upload` crate behind the same
   `Uploader` trait.
 
 ## Server backend
@@ -436,7 +436,8 @@ the server first.
 
 ### Version selection
 
-The backend's `protocol` setting is `auto` (default), `v1` or `v2`.
+The backend's `protocol` setting is `auto` (default), `v1`, `v2` or `v3`
+(see "Version selection, v3").
 
 - `v1`: the backend never sends the probe and behaves exactly as above.
 - `auto` and `v2`: before each `upload_batch` call the backend sends the
@@ -728,6 +729,210 @@ while a job whose closure is complete is `Uploaded` even when other jobs of
 the group failed. Groups of one call run one after another and are not
 pipelined (one group's transfers do not overlap the next group's declares).
 
+## Server backend, protocol v3
+
+With protocol v3 (see
+[the protocol design](../../PROTO/design/proto.md#upload-and-lease-protocol-v3))
+the backend runs the protocol v2 group engine unchanged except for its
+transfer phase. Grouping, rounds, reconcile (`v2/status`), declare
+(`v2/declare`), publish (`v2/publish`), the missing-reference round, the
+batch resend rule, the 401 rule, credential stops, quota handling,
+completion and the ledger, job outcomes, and every bound in "Server
+backend, protocol v2" still apply. The queue format, the `uploads/`
+entries and the `nar_sent` mark are unchanged: v3 keeps no chunk state on
+disk, because content addressing lets every retry ask the server what is
+missing.
+
+### Version selection, v3
+
+`protocol` also accepts `v3`. In `auto` the backend uses 3 when the probe
+offers it, otherwise 2, otherwise 1; in `v3`, a probe that does not offer 3
+makes every job `Retry(Transient, "server does not offer protocol v3")`,
+sending no upload request. `v2` keeps using v2 against a v3 server. All
+other probe rules (the one-hour selection, probe failures, the 401 rule)
+are those of v2.
+
+A v3 route answered `NotSupported` (404, or 403 from an intermediary that
+refuses the route or its content type, while the probe offered 3):
+
+- in `auto`, the backend logs a warning naming the route and status, keeps
+  the transfers already running, and selects version 2 for the rest of the
+  current selection window (up to `PROBE_TTL_SECS` after the probe that
+  offered 3). The path whose request was refused ends as
+  `Retry(Transient, "<path>: protocol v3 not available")`, paths of the
+  group not yet transferred are transferred with v2, and later calls use v2
+  until the window ends and a new probe runs. A
+  route an intermediary blocks therefore costs one failed request per hour,
+  not a stopped uploader;
+- in `v3`, it is handled as a v2 `NotSupported`: drop the selection, start
+  no further request in the call, keep running transfer results and
+  incomplete paths' `nar_sent` marks, return
+  `Retry(Transient, "<path>: protocol v3 not available")` for later
+  unstarted jobs, and probe again before the next call.
+
+A server that offers only v1 and v2 is used with v2 in `auto`, and its
+whole-NAR transfer applies; such a server cannot receive a NAR larger than
+a proxy's body cap.
+
+### Transfer phase, v3
+
+The paths to send in a round are dispatched in upload order, with at most
+`max_inflight_nars` transfers running at once:
+
+- a path whose `nar_size` is at most `SMALL_NAR_MAX` (1 MiB) joins the
+  current small batch, which is dispatched as one transfer when
+  `SmallBatch::push` returns `BatchFull` or when no further path of the
+  round remains to dispatch;
+- any other path is one chunked transfer;
+- a path whose recipe turns out to exceed 256 MiB is sent instead with the
+  v2 NAR transfer (`PUT v2/nar/<id>`) and its v2 table, in the same slot,
+  except that a 413 whose body is not the protocol's `too_large` JSON (a
+  proxy's own refusal) is `Rejected("<path>: NAR exceeds the server's proxy
+  body limit")` instead of an unexpected reply. Through a proxy that caps
+  bodies, that fallback only works when the NAR fits.
+
+Each path still has at most two transfers per group (the first, and one
+after a rework for `unknown_upload` or a publish `open`), and every
+transfer reads the credential just before each of its requests.
+
+Client payload memory is bounded by `max_inflight_nars` transfer slots, each
+holding either one small batch (at most 32 MiB of verified NARs) or at
+most 18 MiB of payload for a chunked transfer. A chunked transfer reserves
+room for dump reads, chunking, recipe assembly and its request and reply
+buffers inside that total, so
+its window holds at most 16 MiB of chunk and piece bytes. With the default
+of four slots that is at most 128 MiB of payload. The chunked transfer also
+keeps identities for deduplication and completion validation.
+
+### Chunked transfer
+
+A chunked transfer of path `P` makes one pass over a fresh dump:
+
+1. Run `nix store dump-path P` as in v2 and read it through the NAR parser,
+   the SHA-256 and size verifier, the profile chunker and the recipe
+   builder, which emits each 1 MiB recipe piece as soon as it is complete and its literal
+   lengths are known.
+2. Collect chunks and finished recipe pieces into a window of at most
+   `CHUNK_WINDOW = 16 MiB` of bytes or 1024 distinct identities. An
+   identity already confirmed earlier in this pass (`stored`, or not listed
+   missing) is not added, and a repeat within the window is kept once.
+   While a window is flushed the dump is not read, so the pipe applies back
+   pressure.
+3. Flush a full window: send its identities in one
+   `POST v3/chunks/missing`, then send exactly the missing ones, with their
+   bytes, in one `POST v3/chunks`, and mark every identity of the window
+   confirmed when its upload result is `stored` or it was not missing. A
+   chunk is uploaded whenever the server reports it missing, even if this
+   client uploaded it before: possession is the server's to decide (a
+   forgotten or evicted staging entry, or content held only by another
+   tenant, is missing).
+4. At the end of the dump, wait for the child and check exit status 0, the
+   byte count and the SHA-256 against the declaration, as v2 does before
+   releasing a final chunk. A mismatch is
+   `Rejected("<path>: local NAR does not match its NarHash")` and a dump
+   that is not a NAR is `Rejected("<path>: local NAR is not a valid NAR")`;
+   in either case no completion is sent (chunks already staged expire on
+   the server). A dump that fails to start or exits nonzero is transient.
+5. Add the last, partial recipe piece to the window and flush it, so a
+   NAR with a short recipe shares its only presence query and upload with
+   its chunks.
+6. `mark_nar_sent` if the mark is clear (the declare phase normally set it
+   on `open`), durable before the completion request. Then send
+   `POST v3/complete/<id>` with the recipe size and the piece identities,
+   which are the only part of the recipe the transfer keeps.
+
+The chunk requests' outcomes, besides `Results`:
+
+| Reply | Effect |
+| --- | --- |
+| `hash_mismatch` for any entry | the path ends as `Retry(Transient, "<path>: protocol violation")` |
+| `staging_full` for any entry | from now on in the group, start a chunked transfer only when no other is running; wait as the batch resend rule does, query those entries again and upload the ones still missing, at most twice; then the path ends as `Retry(Transient, "<path>: staging full")` |
+| `Busy`, `Unavailable`, a transport error or a timeout | presence: resend identically under the batch resend rule; upload: wait as that rule does, query the request's identities again and upload only those still missing, at most twice; then the path ends as transient |
+| `Refused(BadRequest)`, `Refused(TooLarge)`, a `ReplyError` | the path ends as `Retry(Transient, "<path>: POST v3 chunks: <code>")` (or `chunks/missing`) |
+| `NotSupported`, `Unauthorized` | the v3 version rule above; the 401 rule |
+
+A request-level 400 or 413 on a chunk route is transient, not a rejection,
+by decision: the client's codecs only build requests within the limits
+(their round trips are tested), chunk requests carry content of many files
+rather than one path's facts, and the most likely cause is an intermediary
+that rewrote or truncated the body or applied its own limit. Rejecting the
+path would lose it for good over something outside its control; retrying
+until `max_attempts` keeps it visible in `failed/` if the fault persists.
+
+A presence or upload request has the per-request timeout
+`request_timeout_secs + ceil(body / 256 KiB)` seconds. Each completion
+request has a timeout of `request_timeout_secs`, with polls following
+`Verifying` capped by the remaining verification deadline. A server answers
+within 30 seconds and reports long work as `Verifying`.
+
+Completion replies:
+
+| Reply | Effect |
+| --- | --- |
+| `verified` | ready to publish |
+| `present`, `published` | server-confirmed |
+| `Verifying { retry_after }` | wait `clamp(retry_after, 1, 30)` seconds, or 5 without it, and send the identical completion again while time remains before the verifying deadline. If the requested wait reaches the deadline, wait only until the deadline; then the path ends as uncertain with `nar_sent` kept |
+| `MissingChunks(ids)` | every identity must be a piece of this recipe or a chunk it names, else `Retry(Transient, "protocol violation")`; once per transfer, run the pass again from a fresh dump and complete again; a second `MissingChunks` ends the path as `Retry(Transient, "<path>: chunks missing after upload")` |
+| `VerificationFailed`, `Conflict`, `TooLarge`, `BadRequest` | the path is rejected (`<path>: <code>`) |
+| `QuotaExceeded` | the path ends as quota |
+| `UnknownUpload` | `clear_nar_sent`; reworked in the next round (declared again) |
+| `Busy`, `Unavailable`, a transport error or a timeout | resend identically under the batch resend rule; after the third consecutive failure (a `Verifying` reply resets the count) the path ends as uncertain with `nar_sent` kept |
+| `ReplyError` | the path ends as uncertain with `nar_sent` kept |
+| `NotSupported`, `Unauthorized` | the v3 version rule above; the 401 rule |
+
+The verifying deadline is `request_timeout_secs + ceil(nar_size / 16 MiB)`
+seconds of monotonic elapsed time after the first completion request (a
+server rebuild rate of about 16 MiB/s), capped at 3600 seconds. Stopping at the deadline is safe: the
+path keeps `nar_sent`, the next job's `v2/status` reports it `open` (or
+`verified` if the rebuild finished), a fresh pass costs only presence
+queries because the chunks are still possessed, and the repeated completion
+attaches to a rebuild that is still running instead of starting another.
+
+Resume needs nothing more. A job that ends during a chunked transfer (a
+dropped connection, a restart, an outage) leaves the server holding the
+chunks it received; the next job reconciles the path through `v2/status`
+as for any marked path (`open` when no completion landed, `verified` when
+one did), and for `open` dumps it again and uploads only the chunks still
+missing.
+
+### Small NAR transfer
+
+A small batch transfer dumps each of its NARs (at most 1 MiB each) into
+memory through the v2 verifier. A NAR that does not match its NarHash is
+rejected and left out; one whose dump fails ends as transient and is left
+out. If entries remain, it marks each `nar_sent` if clear (durable) and
+reads the credential, then sends one `POST v3/nars` with the verified NARs
+as payloads, so a mismatch never reaches the server and memory is bounded
+by 32 MiB per batch. Its per-request timeout is
+`request_timeout_secs + ceil(body / 256 KiB)` seconds.
+
+| Reply | Effect |
+| --- | --- |
+| per-entry `verified` | ready to publish |
+| per-entry `present`, `published` | server-confirmed |
+| per-entry `verification_failed`, `conflict`, `too_large` | the path is rejected (`<path>: <code>`) |
+| per-entry `quota_exceeded` | the path ends as quota |
+| per-entry `unknown_upload` | `clear_nar_sent`; reworked in the next round |
+| Before the body was fully sent: `Busy`, `Unavailable`, a transport error, a timeout or a `ReplyError` | every entry ends as transient with `nar_sent` kept |
+| After the body was fully sent: `Busy`, `Unavailable`, no reply, a transport error, a timeout or a `ReplyError` | every entry ends as uncertain with `nar_sent` kept |
+| `Refused(BadRequest)`, `Refused(TooLarge)` | every entry ends as `Retry(Transient, "<path>: POST v3 nars: <code>")`, for the reason given for chunk routes |
+| `NotSupported`, `Unauthorized` | the v3 version rule above; the 401 rule (one resend after a successful invalidate) |
+
+A small batch is not resent within the group; the next job queries its
+entries with `v2/status` before any further transfer, as for a v2 NAR.
+
+### Request bounds, v3
+
+Per group a path is in at most two transfers; a chunked transfer makes at
+most two passes. Each window makes at most three upload attempts. A
+presence query precedes each attempt and has at most two identical resends.
+Each transfer makes at most two logical completion requests besides the
+`Verifying` repeats, which are bounded by the verifying deadline. An
+availability resend of a completion consumes one of two resend
+opportunities for that completion. All waits after a `Verifying` reply
+are capped by the remaining deadline. Two
+transfers may upload the same chunk concurrently; both are idempotent.
+
 ## Lease renewal, protocol v2
 
 The lease client has the same `protocol` setting. After checking its
@@ -751,6 +956,12 @@ each slot with v1 `PUT leases/<machine>/<slot>` instead; leases are few, so
 falling back within the run costs little. In `v2` a `NotSupported` reply
 makes every slot failed, exit 75, with no v1 request. Exit statuses are
 unchanged.
+
+Protocol v3 changes nothing about leases: with version 3 selected the lease
+client renews with the same `v2/leases` batch. In `auto` it uses that batch
+when the probe offers 2 or 3; `protocol = "v3"` uses it only when the probe
+offers 3, and otherwise every slot is failed without a renewal, exit 75. A
+lease batch answered `NotSupported` under `v3` is handled as under `v2`.
 
 ## Lease renewal
 
@@ -890,7 +1101,7 @@ base_url = "https://cache.example.invalid/t/1/"
 nix = "/run/current-system/sw/bin/nix"     # optional, default "nix"
 request_timeout_secs = 60                  # optional, default 60
 max_closure_paths = 50000                  # optional, default 50000
-protocol = "auto"                          # optional: "auto", "v1" or "v2"
+protocol = "auto"                          # optional: "auto", "v1", "v2" or "v3"
 max_inflight_nars = 4                      # optional, 1–16, default 4
 
 [backend.credential]
@@ -903,7 +1114,7 @@ missing `credential` is `Parse`; `credential` is the shared
 `CredentialSpec`), that `request_timeout_secs` is within 1–300 like the
 sign-in configuration's, that `max_closure_paths` is not zero, and that
 `max_inflight_nars` is within 1–16 (`InvalidLimit`). A `protocol` other than
-`auto`, `v1` or `v2` is `Parse`. The new keys are optional, so configuration
+`auto`, `v1`, `v2` or `v3` is `Parse`. The new keys are optional, so configuration
 version 1 is unchanged. `max_inflight_nars` is used only with protocol v2;
 four concurrent transfers let the server merge their commits without letting
 one machine monopolize its upload capacity. The base URL is checked by
@@ -920,7 +1131,7 @@ machine_id_file = "/var/lib/stockhouse/machine-id"
 current_system = "/run/current-system"            # optional, this default
 system_profile = "/nix/var/nix/profiles/system"   # optional, this default
 request_timeout_secs = 60                         # optional, default 60
-protocol = "auto"                                 # optional: "auto", "v1" or "v2"
+protocol = "auto"                                 # optional: "auto", "v1", "v2" or "v3"
 
 [credential]
 systemd = "private"                               # or file, or server
@@ -934,5 +1145,5 @@ Errors (`LeaseConfigError`): `Parse` (syntax, unknown or missing field),
 `UnsupportedVersion`, `RelativePath { field }` (`machine_id_file`,
 `current_system`, `system_profile` or an `extra` path not absolute),
 `InvalidSlot` (an `extra` slot outside 3–10 or repeated), a `protocol`
-other than `auto`, `v1` or `v2` (`Parse`), `InvalidLimit`
+other than `auto`, `v1`, `v2` or `v3` (`Parse`), `InvalidLimit`
 (a timeout outside 1–300 seconds) and `Endpoint(EndpointError)`.
