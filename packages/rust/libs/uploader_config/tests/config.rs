@@ -221,6 +221,7 @@ fn server_protocol_defaults_to_auto_and_accepts_only_known_modes() {
         ("auto", ProtocolMode::Auto),
         ("v1", ProtocolMode::V1),
         ("v2", ProtocolMode::V2),
+        ("v3", ProtocolMode::V3),
     ] {
         let field = if field.is_empty() {
             String::new()
@@ -237,7 +238,7 @@ fn server_protocol_defaults_to_auto_and_accepts_only_known_modes() {
         assert_eq!(config.protocol, mode);
     }
     assert!(matches!(
-        UploaderConfig::parse(&server(&format!("protocol = \"v3\"\n{cred}"))),
+        UploaderConfig::parse(&server(&format!("protocol = \"v4\"\n{cred}"))),
         Err(UploaderConfigError::Parse(_))
     ));
 }

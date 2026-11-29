@@ -1,0 +1,16 @@
+[dependencies]
+blake3.workspace = true
+fastcdc.workspace = true
+
+[dev-dependencies]
+md5.workspace = true
+stockhouse-proto.workspace = true
+
+[package]
+description = "Stockhouse content-defined chunking and NAR recipes"
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-chunk"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true

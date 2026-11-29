@@ -1,0 +1,25 @@
+[dependencies]
+bytes.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+serde_json.workspace = true
+stockhouse-chunk.workspace = true
+stockhouse-proto.workspace = true
+stockhouse-upload-fake-core.workspace = true
+stockhouse-wire-v3.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+reqwest = { features = ["blocking"], workspace = true }
+stockhouse-test-support.workspace = true
+stockhouse-wire.workspace = true
+stockhouse-wire-v2.workspace = true
+
+[package]
+description = "Loopback-only Stockhouse upload and lease protocol fixture"
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-upload-fake"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true

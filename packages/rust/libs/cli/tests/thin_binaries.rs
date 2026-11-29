@@ -23,6 +23,14 @@ fn crates() -> Vec<PathBuf> {
     crates
 }
 
+fn entry_crate(path: &Path) -> String {
+    let binary = path.file_name().unwrap().to_string_lossy();
+    match binary.as_ref() {
+        "stockhouse-upload-fake" => binary.into_owned(),
+        _ => format!("{binary}-cli"),
+    }
+}
+
 fn files(dir: &Path, root: &Path, out: &mut Vec<String>) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -70,14 +78,9 @@ fn main_only_forwards_to_the_entry_crate() {
     for krate in crates() {
         let main = fs::read_to_string(krate.join("src/main.rs")).unwrap();
         let tokens: String = main.split_whitespace().collect();
-        let name = krate
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .replace('-', "_");
-        let expected = format!(
-            "fnmain()->std::process::ExitCode{{{name}_cli::main(std::env::args().collect())}}"
-        );
+        let name = entry_crate(&krate).replace('-', "_");
+        let expected =
+            format!("fnmain()->std::process::ExitCode{{{name}::main(std::env::args().collect())}}");
         assert_eq!(tokens, expected, "{}", krate.display());
     }
 }
@@ -96,10 +99,10 @@ fn binaries_depend_only_on_their_entry_crate() {
             .take_while(|l| !l.starts_with('['))
             .filter(|l| l.contains('='))
             .collect();
-        let name = krate.file_name().unwrap().to_string_lossy();
+        let name = entry_crate(&krate);
         assert_eq!(
             deps,
-            [format!("{name}-cli = {{ workspace = true }}")],
+            [format!("{name} = {{ workspace = true }}")],
             "{}",
             krate.display()
         );

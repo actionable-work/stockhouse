@@ -295,7 +295,7 @@ design = "design/integration.md"
 type = "event"
 trigger = "the uploader uses the `server` backend, with or without `uploader.protocol`"
 system = "NixOS module"
-action = "write `protocol` with the option value, default `auto`, into both the generated server backend and the lease configuration, and refuse values other than `auto`, `v1` and `v2`"
+action = "write `protocol` with the option value, default `auto`, into both the generated server backend and the lease configuration, and refuse values other than `auto`, `v1`, `v2` and `v3`"
 
 [[requirements]]
 id = "CLIENT-INTEGRATION-MODULE-028"

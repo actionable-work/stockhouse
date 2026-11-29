@@ -1,0 +1,199 @@
+group = "V3"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-001"
+title = "v3 request paths are rendered from typed values"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 request path is rendered"
+system = "v3 path renderer"
+action = "return `v3/chunks/missing`, `v3/chunks`, `v3/complete/<UploadId>` and `v3/nars`"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-002"
+title = "v3 bodies carry version 3 and control bodies stay v2"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a request body is rendered while protocol 3 is selected"
+system = "`stockhouse-wire-v3`"
+action = "render `\"version\":3` in every presence, chunk, completion and small NAR body, and keep the declare, publish, status and lease batches as v2 bodies with `\"version\":2`"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-003"
+title = "v3 routes that disappear are not supported"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 route is answered 403 with any body, or 404 with any body other than completion's `unknown_upload`"
+system = "v3 reply classifiers"
+action = "return `NotSupported`, parsing a body only for completion status 404 within its reply cap to distinguish `unknown_upload`"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-004"
+title = "v3 batch routes reuse the request-level table"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a presence, chunk upload or small NAR batch request is answered with a status other than 200"
+system = "v3 batch reply classifiers"
+action = "classify 400 `bad_request`, 413 `too_large`, 404, 401, 429 and 503 exactly as the v2 request-level table, with `Retry-After` parsed as in v2, and any other status as `ReplyError::Unexpected`"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-005"
+title = "Presence queries are bounded and canonical"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "chunk identities are pushed onto a presence query and it is rendered"
+system = "`ChunkQuery`"
+action = "render `{\"version\":3,\"chunks\":[…]}` in push order, return `Duplicate { index }` for a repeated identity and `BatchFull` at 4096 entries without changing the query, return `BatchError::Count` for an empty render, and round-trip through `parse` at 4096 entries under 512 KiB"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-006"
+title = "Presence queries parse strictly"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "presence query input is parsed"
+system = "`ChunkQuery::parse`"
+action = "check in order and return `TooLarge` over 512 KiB without parsing JSON, `Malformed`, `UnsupportedVersion`, `Count`, `InvalidField { index, field: \"chunks\" }` and `Duplicate { index }`"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-007"
+title = "Presence replies are a subset in request order"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a 200 reply to a presence query is classified"
+system = "presence reply classifier"
+action = "return `Missing(ids)` when `missing` lists distinct identities of the request in request order, possibly none, and `ReplyError::Unexpected { status: 200 }` for a foreign or repeated identity, another order, an unknown key or a `version` key, and `TooLarge` over 512 KiB"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-008"
+title = "Framed bodies have an exact length"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a framed chunk or small NAR body is rendered"
+system = "framed body renderer"
+action = "emit a big-endian `u32` header length, the JSON header and the payloads back to back, and report `Content-Length` as 4 plus the header length plus the payload sizes"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-009"
+title = "Chunk bodies stay within the limits"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk is pushed onto a chunk body"
+system = "`ChunkBody::push`"
+action = "return `ChunkPushError::Duplicate` for a repeated identity, `InvalidSize` for 0 or over 1 MiB bytes, and `BatchFull` at 1024 entries, a 128 KiB header or a 32 MiB body, leaving the body unchanged"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-010"
+title = "Chunk headers parse strictly"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk body header is parsed with its `Content-Length`"
+system = "`ChunkBody::parse_header`"
+action = "check in order and return `TooLarge` for a header length over 128 KiB, `Malformed` for a header length of 0 or a header that is not the closed JSON object, `UnsupportedVersion`, `Count`, `InvalidField { index, field }` for an identity that is not a `ChunkId` or a size outside 1 to 1 MiB, `Duplicate { index }`, and `LengthMismatch` for a `Content-Length` other than the computed one or over 32 MiB"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-011"
+title = "Chunk upload results are per entry"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a 200 reply to a chunk upload is classified"
+system = "chunk upload reply classifier"
+action = "return one result per entry in request order echoing `id`, each `Stored`, `HashMismatch` or `StagingFull`, and `ReplyError::Unexpected { status: 200 }` for any other value, a count or identity mismatch or an unknown key, and `TooLarge` over 256 KiB"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-012"
+title = "Completion requests are canonical and strict"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion request is rendered or parsed"
+system = "`CompleteRequest`"
+action = "render `version`, `recipe_size` and `recipe` in that order with exactly `ceil(recipe_size / 1 MiB)` piece identities for a size of 14 bytes to 256 MiB, and parse with `CompleteError::TooLarge` over 32 KiB, then `Malformed`, `UnsupportedVersion` and `InvalidField { field }`, in that order"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-013"
+title = "Completion success replies classify"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion request is answered 200 or 202"
+system = "`parse_complete_reply`"
+action = "map `verified`, `present` and `published` to `State` and 202 `verifying` to `Verifying { retry_after }` with the parsed `Retry-After`"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-014"
+title = "Missing chunk lists are bounded"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a 422 `missing_chunks` completion reply is classified"
+system = "`parse_complete_reply`"
+action = "accept 1 to 4096 distinct `ChunkId`s and return `ReplyError::Unexpected { status: 422 }` for an empty, repeated, malformed or longer list, and `TooLarge` for a body over 512 KiB"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-015"
+title = "Verifying ranks below verified"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a 202 reply's state is compared with the upload states"
+system = "v3 upload state ordering"
+action = "order `published` above `present` above `verified` above `verifying` above `open`, and treat `verifying` as valid only in completion replies"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-016"
+title = "Completion refusals classify"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion request is answered 400, 404 `unknown_upload`, 409, 413 or 507 with its protocol body"
+system = "`parse_complete_reply`"
+action = "return `Refused` with `BadRequest`, `VerificationFailed`, `UnknownUpload`, `Conflict`, `TooLarge` or `QuotaExceeded` respectively"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-017"
+title = "Completion transient replies classify without the body"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion request is answered 401, 429 or 503 with any body"
+system = "`parse_complete_reply`"
+action = "return `Unauthorized`, `Busy { retry_after }` or `Unavailable { retry_after }` without reading the body"
+
+[[requirements]]
+id = "CLIENT-PROTO-V3-018"
+title = "Other completion replies are unexpected"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion request is answered with a status or body outside the completion table"
+system = "`parse_complete_reply`"
+action = "return `ReplyError::Unexpected` with the status, and `TooLarge` for a body over 512 KiB except a 404 or 403, which is `NotSupported`"

@@ -131,6 +131,7 @@ fn lease_protocol_defaults_to_auto_and_accepts_only_known_modes() {
         ("auto", ProtocolMode::Auto),
         ("v1", ProtocolMode::V1),
         ("v2", ProtocolMode::V2),
+        ("v3", ProtocolMode::V3),
     ] {
         assert_eq!(
             LeaseConfig::parse(&with(&format!("protocol = \"{input}\"")))
@@ -140,7 +141,7 @@ fn lease_protocol_defaults_to_auto_and_accepts_only_known_modes() {
         );
     }
     assert!(matches!(
-        LeaseConfig::parse(&with("protocol = \"v3\"")),
+        LeaseConfig::parse(&with("protocol = \"v4\"")),
         Err(LeaseConfigError::Parse(_))
     ));
 }

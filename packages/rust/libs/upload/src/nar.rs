@@ -4,9 +4,9 @@
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use stockhouse_proto::{ContentVerifier, ServedIntegrity, StorePath};
 
 /// Waits at most `idle_ms` for `fd` to become readable (data or end of
@@ -128,7 +128,8 @@ impl Dump {
 
     /// Kills and reaps the dump if it is still running.
     pub fn reap(&self) {
-        if let Some(mut child) = self.lock().child.take() {
+        let child = self.lock().child.take();
+        if let Some(mut child) = child {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -141,9 +142,12 @@ impl Dump {
 
 impl NarReader {
     fn fail(&mut self, failure: DumpFailure) -> io::Error {
-        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-        shared.failure.get_or_insert(failure);
-        if let Some(mut child) = shared.child.take() {
+        let child = {
+            let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            shared.failure.get_or_insert(failure);
+            shared.child.take()
+        };
+        if let Some(mut child) = child {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -153,16 +157,11 @@ impl NarReader {
 
     fn finish(&mut self) -> io::Result<()> {
         let verified = self.verifier.take().map(ContentVerifier::finish);
-        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-        // Stdout reached end of file, so the dump has closed it and is
-        // exiting: this wait does not block on a running dump.
-        let exited = shared.child.take().map(|mut c| c.wait());
-        drop(shared);
+        if !self.wait_for_exit().is_ok_and(|status| status.success()) {
+            return Err(self.fail(DumpFailure::Failed));
+        }
         if !matches!(verified, Some(Ok(()))) {
             return Err(self.fail(DumpFailure::Mismatch));
-        }
-        if !matches!(exited, Some(Ok(status)) if status.success()) {
-            return Err(self.fail(DumpFailure::Failed));
         }
         self.out = std::mem::take(&mut self.held);
         self.pos = 0;
@@ -174,11 +173,54 @@ impl NarReader {
         Ok(())
     }
 
+    fn wait_for_exit(&self) -> io::Result<ExitStatus> {
+        let deadline = Instant::now() + Duration::from_millis(self.idle_ms as u64);
+        loop {
+            {
+                let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+                let child = shared
+                    .child
+                    .as_mut()
+                    .ok_or_else(|| io::Error::other("dump canceled"))?;
+                if let Some(status) = child.try_wait()? {
+                    shared.child.take();
+                    return Ok(status);
+                }
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(5)));
+        }
+    }
+
+    fn wait_for_stdout(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(self.idle_ms as u64);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if wait_readable(&self.stdout, poll_ms(remaining).min(50)) {
+                return true;
+            }
+            if Instant::now() >= deadline
+                || self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .child
+                    .is_none()
+            {
+                return false;
+            }
+        }
+    }
+
     fn fill(&mut self) -> io::Result<()> {
-        if !wait_readable(&self.stdout, self.idle_ms) {
+        if !self.wait_for_stdout() {
             return Err(self.fail(DumpFailure::Failed));
         }
-        let mut chunk = vec![0u8; CHUNK];
+        let mut chunk = std::mem::take(&mut self.out);
+        chunk.resize(CHUNK, 0);
         let n = match self.stdout.read(&mut chunk) {
             Ok(n) => n,
             Err(_) => return Err(self.fail(DumpFailure::Failed)),

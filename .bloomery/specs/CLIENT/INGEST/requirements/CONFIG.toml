@@ -75,7 +75,7 @@ design = "design/ingest.md"
 type = "event"
 trigger = "a server backend or lease configuration is parsed with or without `protocol`"
 system = "uploader and lease configuration parsers"
-action = "default it to `auto`, accept `auto`, `v1` and `v2`, and return `Parse` for any other value"
+action = "default it to `auto`, accept `auto`, `v1`, `v2` and `v3`, and return `Parse` for any other value"
 
 [[requirements]]
 id = "CLIENT-INGEST-CONFIG-008"

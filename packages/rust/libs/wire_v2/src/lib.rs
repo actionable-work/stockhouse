@@ -11,6 +11,8 @@ mod version;
 use serde::Deserialize;
 use std::fmt;
 
+#[doc(hidden)]
+pub use common::{Object, present};
 pub use declare::{DeclareBatch, DeclareEntry, DeclarePushError, MAX_DECLARE_BODY};
 pub use ids::IdBatch;
 pub use lease::{LeaseBatch, LeaseBatchError, LeaseEntry, MAX_LEASE_ENTRIES};

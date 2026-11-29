@@ -18,6 +18,7 @@
     vmArgs = {
       inherit pkgs;
       module = modules.default;
+      uploadFake = stockhouse.packages.${system}.stockhouse-upload-fake;
     };
   in {
     checks.${system} =
@@ -37,6 +38,8 @@
       // import ./vm-lease.test.nix vmArgs
       // import ./vm-upload-v2.test.nix vmArgs
       // import ./vm-upload-v2-recovery.test.nix vmArgs
+      // import ./vm-upload-v3.test.nix vmArgs
+      // import ./vm-upload-v3-recovery.test.nix vmArgs
       // import ./vm-signin.test.nix vmArgs
       // import ./vm-refresh.test.nix vmArgs;
   };

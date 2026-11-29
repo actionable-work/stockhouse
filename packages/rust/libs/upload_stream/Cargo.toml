@@ -1,0 +1,13 @@
+[dependencies]
+futures-util.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+
+[package]
+description = "Bounded streaming HTTP request bodies for Stockhouse uploads"
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-upload-stream"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true

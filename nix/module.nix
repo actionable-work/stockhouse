@@ -435,17 +435,17 @@ in {
       backend = mkOption {
         type = types.enum ["deferred" "nix-copy" "server"];
         default = "deferred";
-        description = "`deferred` keeps records pending; `nix-copy` copies to a local file:// cache for development and tests; `server` uploads each built closure to the private tier (`proxy.private`) with protocol v1 or v2.";
+        description = "`deferred` keeps records pending; `nix-copy` copies to a local file:// cache for development and tests; `server` uploads each built closure to the private tier (`proxy.private`) with protocol v1, v2 or v3.";
       };
       protocol = mkOption {
-        type = types.enum ["auto" "v1" "v2"];
+        type = types.enum ["auto" "v1" "v2" "v3"];
         default = "auto";
         description = "Wire protocol for server uploads and lease renewal. Auto selects the highest version offered by the server.";
       };
       maxInflightNars = mkOption {
         type = types.int;
         default = 4;
-        description = "Maximum concurrent NAR uploads with protocol v2 (1–16).";
+        description = "Maximum concurrent NAR transfers with protocol v2 or v3 (1–16).";
       };
       backoffBase = mkOption {
         type = types.ints.positive;

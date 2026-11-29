@@ -68,6 +68,7 @@ pub struct ServerEndpoint {
     source: Arc<dyn CredentialSource>,
     timeout: Duration,
     client: Client,
+    upload_stream: reqwest::Client,
 }
 
 /// The credential cannot be sent as an `Authorization` header value.
@@ -108,11 +109,13 @@ impl ServerEndpoint {
             builder = builder.tls_certs_only(std::iter::empty::<reqwest::Certificate>());
         }
         let client = builder.build().map_err(|_| EndpointError::Client)?;
+        let upload_stream = streaming_client(&base, timeout)?;
         Ok(Self {
             base,
             source,
             timeout,
             client,
+            upload_stream,
         })
     }
 
@@ -180,6 +183,29 @@ impl ServerEndpoint {
         secret: &Secret,
         timeout: Duration,
     ) -> Result<RequestBuilder, InvalidCredential> {
+        Ok(self
+            .client
+            .request(method, self.protocol_url(rel))
+            .header(AUTHORIZATION, authorization(secret)?)
+            .timeout(timeout))
+    }
+
+    /// Creates an authenticated streaming upload under the same base URL.
+    pub fn streaming_request(
+        &self,
+        method: Method,
+        rel: &str,
+        secret: &Secret,
+        timeout: Duration,
+    ) -> Result<reqwest::RequestBuilder, InvalidCredential> {
+        Ok(self
+            .upload_stream
+            .request(method, self.protocol_url(rel))
+            .header(AUTHORIZATION, authorization(secret)?)
+            .timeout(timeout))
+    }
+
+    fn protocol_url(&self, rel: &str) -> Url {
         assert!(
             rel.split('/').all(|segment| {
                 !segment.is_empty()
@@ -189,18 +215,7 @@ impl ServerEndpoint {
             }),
             "protocol path must be relative to the server base URL"
         );
-        let url = self.base.join(rel).expect("validated protocol path");
-        let mut bearer = b"Bearer ".to_vec();
-        bearer.extend_from_slice(secret.expose());
-        let value = HeaderValue::from_bytes(&bearer);
-        bearer.fill(0);
-        let mut value = value.map_err(|_| InvalidCredential)?;
-        value.set_sensitive(true);
-        Ok(self
-            .client
-            .request(method, url)
-            .header(AUTHORIZATION, value)
-            .timeout(timeout))
+        self.base.join(rel).expect("validated protocol path")
     }
 
     /// Sends a request and reads at most `limit` bytes of the reply.
@@ -210,6 +225,28 @@ impl ServerEndpoint {
             Err(_) => Exchange::Failed,
         }
     }
+}
+
+fn streaming_client(base: &Url, timeout: Duration) -> Result<reqwest::Client, EndpointError> {
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(timeout)
+        .tcp_keepalive(KEEPALIVE);
+    if base.scheme() == "http" {
+        builder = builder.tls_certs_only(std::iter::empty::<reqwest::Certificate>());
+    }
+    builder.build().map_err(|_| EndpointError::Client)
+}
+
+fn authorization(secret: &Secret) -> Result<HeaderValue, InvalidCredential> {
+    let mut bearer = b"Bearer ".to_vec();
+    bearer.extend_from_slice(secret.expose());
+    let value = HeaderValue::from_bytes(&bearer);
+    bearer.fill(0);
+    let mut value = value.map_err(|_| InvalidCredential)?;
+    value.set_sensitive(true);
+    Ok(value)
 }
 
 fn read_reply(response: Response, limit: usize) -> Exchange {

@@ -1,7 +1,7 @@
 //! A threaded loopback HTTP/1.1 stub for component tests.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,6 +35,10 @@ impl Request {
 #[derive(Clone, Debug)]
 pub enum Action {
     Reply(u16, String),
+    ReplyAfter(u16, String, u32),
+    /// Return a reply before consuming the request body without resetting
+    /// the TCP connection while the sender is still processing the reply.
+    EarlyReply(u16, String),
     /// Send only headers, including a positive Content-Length and Retry-After.
     Truncated(u16, u32),
     /// Close without replying.
@@ -133,6 +137,8 @@ fn serve(mut stream: TcpStream, handler: &Handler, log: &Mutex<Vec<Request>>) {
         }
     };
     log.lock().unwrap().push(request);
+    let early = matches!(&action, Action::EarlyReply(..));
+    let mut retry = String::new();
     let (status, body) = match action {
         Action::Close => return,
         Action::Truncated(status, retry_after) => {
@@ -142,7 +148,11 @@ fn serve(mut stream: TcpStream, handler: &Handler, log: &Mutex<Vec<Request>>) {
             );
             return;
         }
-        Action::Reply(status, body) => (status, body),
+        Action::Reply(status, body) | Action::EarlyReply(status, body) => (status, body),
+        Action::ReplyAfter(status, body, delay) => {
+            retry = format!("Retry-After: {delay}\r\n");
+            (status, body)
+        }
         Action::Sleep(wait, status, body) => {
             std::thread::sleep(wait);
             (status, body)
@@ -154,11 +164,17 @@ fn serve(mut stream: TcpStream, handler: &Handler, log: &Mutex<Vec<Request>>) {
         ""
     };
     let reply = format!(
-        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n{location}Connection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n{location}{retry}Connection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(reply.as_bytes());
     let _ = stream.flush();
+    if early {
+        let _ = stream.shutdown(Shutdown::Write);
+        // Closing a socket with unread incoming data sends a reset, which
+        // can mask the intended HTTP status from the streaming client.
+        std::thread::sleep(Duration::from_millis(300));
+    }
 }
 
 pub fn state(name: &str) -> Action {

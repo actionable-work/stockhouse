@@ -6,6 +6,7 @@
 {
   pkgs,
   module,
+  uploadFake,
 }: let
   inherit (pkgs) lib;
   keyName = "stockhouse-vm-fixture-1";
@@ -42,17 +43,18 @@
 
   # The server backend talks to a loopback fake in the VM.
   serverNode = fakeProtocol: {
+    environment.systemPackages = lib.optional (fakeProtocol == "v3") pkgs.python3;
     systemd.services.stockhouse-vm-fake = {
       wantedBy = ["multi-user.target"];
       before = ["stockhouse-proxy.service" "stockhouse-uploader.service"];
       after = ["stockhouse-vm-token.service"];
       requires = ["stockhouse-vm-token.service"];
-      preStart = lib.optionalString (fakeProtocol == "v1") ''
+      preStart = lib.optionalString (fakeProtocol != "v3") ''
         mkdir -p /var/lib/stockhouse-fake/control
-        touch /var/lib/stockhouse-fake/control/v1-only
+        touch /var/lib/stockhouse-fake/control/${fakeProtocol}-only
       '';
       serviceConfig = {
-        ExecStart = "${pkgs.python3}/bin/python3 ${./upload_server.py} /var/lib/stockhouse-vm/private-token";
+        ExecStart = "${uploadFake}/bin/stockhouse-upload-fake /var/lib/stockhouse-vm/private-token";
         StateDirectory = "stockhouse-fake";
       };
     };
@@ -263,7 +265,7 @@ in {
     passthru,
     signIn ? false,
     backend ? "nix-copy",
-    fakeProtocol ? "v2",
+    fakeProtocol ? "v3",
   }: {
     "vm-${story}" = pkgs.testers.runNixOSTest {
       name = "stockhouse-vm-${story}";

@@ -1,0 +1,78 @@
+group = "CHUNK"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-001"
+title = "Only regular file contents are chunked"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a NAR is chunked under `stockhouse-cdc-v1`"
+system = "`stockhouse-chunk` NAR chunker"
+action = "chunk each non-empty regular file's contents independently from its first byte, produce no chunk for empty contents, and never put NAR framing or bytes of two files into one chunk"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-002"
+title = "Boundaries follow the profile cut rule"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a file's contents are cut into chunks"
+system = "profile chunker"
+action = "apply the profile cut function with `CHUNK_MIN` 65 536, `CHUNK_AVG` 262 144, `CHUNK_MAX` 1 048 576, `MASK_S` `0x0000d91707537000` before the average and `MASK_L` `0x0000d90703537000` from it on, testing two candidates per iteration from `CHUNK_MIN`, so contents of 1 to 65 537 bytes form one chunk and every chunk is 1 to `CHUNK_MAX` bytes"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-003"
+title = "The gear table is derived from MD5"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "the profile gear tables are built"
+system = "profile chunker"
+action = "set `GEAR[i]` to the first 8 bytes, big-endian, of the MD5 digest of 64 bytes equal to `i` and `GEAR_LS[i]` to `GEAR[i] << 1` modulo 2^64, applying no seed"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-004"
+title = "Chunk identities use the profile context"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk's identity is computed"
+system = "`ChunkId::of`"
+action = "return the 32-byte BLAKE3 `derive_key` output over the chunk bytes under the 26-byte context `hw-content-blake3-v1 chunk`"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-005"
+title = "Chunk identities render and parse as lowercase hex"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a `ChunkId` is rendered or parsed"
+system = "`ChunkId` codec"
+action = "render exactly 64 lowercase hexadecimal characters and parse only that form, returning `ChunkIdError::Invalid` for uppercase, other lengths or other characters"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-006"
+title = "The published chunk vectors reproduce"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "the profile's published test inputs are chunked and identified"
+system = "profile chunker and `ChunkId::of`"
+action = "produce exactly the published offsets, lengths and identities for the empty input, `abc`, one zero byte, the first 65 536 and 65 537 bytes of `X`, all 4 MiB of `X`, and 3 MiB of zero bytes"
+
+[[requirements]]
+id = "CLIENT-PROTO-CHUNK-007"
+title = "The chunker matches an independent reference"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "seeded random inputs of 0 to 8 MiB and runs of constant bytes are chunked by the client's chunker and by a test-local implementation of the profile pseudocode"
+system = "profile chunker"
+action = "produce identical boundaries for every input"

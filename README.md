@@ -40,9 +40,11 @@ not part of this release.
   the private cache, never misses.
 - **Server upload and leases**: with `uploader.backend = "server"` the
   uploader uploads each built path's closure to the private cache, references
-  first, skipping what the server already holds. It streams NARs without
-  buffering them, keeps each path's upload identity across restarts and
-  reconciles a lost reply before sending a NAR again. `stockhouse lease`
+  first, skipping what the server already holds. In `auto`, a server
+  offering protocol v3 receives large NARs as resumable content-addressed
+  chunks and small NARs in batches. The uploader keeps each path's upload
+  identity across restarts and reconciles a lost reply before transferring
+  it again. `stockhouse lease`
   renews the server's roots for this machine's current and previous system on
   boot, hourly, daily and after activation, without ever blocking boot or
   activation.

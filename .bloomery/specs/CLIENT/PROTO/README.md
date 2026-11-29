@@ -11,7 +11,10 @@ description: |
   protocol v1 codecs: declarations, lease requests, machine identities,
   request paths and strict reply classification. `stockhouse-wire-v2` adds
   protocol v2: version negotiation and batched declare, publish, status and
-  lease codecs with per-entry results.
+  lease codecs with per-entry results. `stockhouse-chunk` defines the public
+  chunk profile `stockhouse-cdc-v1`, chunk identities, the NAR parser and NAR
+  recipes, and `stockhouse-wire-v3` adds protocol v3: chunk presence, chunk
+  upload, NAR completion and small NAR batch codecs.
 ---
 
 # Public Protocol Types

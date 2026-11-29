@@ -1,0 +1,232 @@
+group = "SERVER"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-001"
+title = "Possession comes only from the tenant's bytes"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "tenant 2 queries or completes with chunks only tenant 1 uploaded"
+system = "v3 fake server (conformance model of server rule 1)"
+action = "report them missing and answer the completion `missing_chunks`, exactly as for chunks the server has never seen"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-002"
+title = "Presence is read-only and tenant-scoped"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a presence query is answered"
+system = "v3 fake server (server rule 2)"
+action = "look every identity up only in the tenant's own possession index, list every requested chunk the tenant does not possess, store nothing and leave every staging retention time unchanged"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-003"
+title = "Stored always writes the tenant's bytes"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "tenant 2 uploads a chunk that tenant 1 already holds, and another that nobody holds"
+system = "v3 fake server (server rule 3)"
+action = "make durable before replying a tenant-scoped copy of the bytes tenant 2 sent and its possession record for both, account both identically against tenant 2's staging allowance, return the same `stored` result for each identity regardless of tenant 1's holdings, and deduplicate only after the reply"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-004"
+title = "Completions read only through possession"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion names a chunk the tenant does not possess"
+system = "v3 fake server (server rule 4)"
+action = "answer `missing_chunks` naming it without reading its content"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-005"
+title = "Completion checks run in the normative order"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion fails several checks at once"
+system = "v3 fake server (server rule 5)"
+action = "answer with the first failing check in the order: request caps and body parse, upload state, rebuild limiter, piece possession, piece geometry, recipe grammar, possession of every named chunk, segment sizes against possessed chunks, the size sum, and the rebuild"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-006"
+title = "A foreign chunk with a wrong length is just missing"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion names a chunk held only by another tenant with a `len` that differs from its size"
+system = "v3 fake server (server rule 5)"
+action = "answer 422 `missing_chunks` with the same body as for a never-seen chunk, not `bad_request`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-007"
+title = "Piece geometry is checked"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion's pieces are possessed but not all 1 MiB but the last, the last is not `recipe_size - (n - 1) MiB`, or the concatenation is not `recipe_size` bytes"
+system = "v3 fake server (server rule 5)"
+action = "answer `bad_request` and verify nothing"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-008"
+title = "The size sum is checked before reading content"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion's recipe segment lengths do not sum to the declared `nar_size`"
+system = "v3 fake server (server rule 5)"
+action = "answer `verification_failed` without reading any chunk content"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-009"
+title = "Rebuilt NARs are verified before verified"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion's rebuild does not parse under the NAR grammar or does not match the declared hash and size"
+system = "v3 fake server (server rule 6)"
+action = "answer `verification_failed`, and report `verified` only after the grammar, SHA-256 and size checks pass"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-010"
+title = "Possession checks pin atomically"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "staging eviction or retention expiry is forced between a completion's possession checks and its durable outcome, including between steps"
+system = "v3 fake server (server rule 7)"
+action = "take the pins with the possession checks so every chunk and piece found possessed stays possessed until the outcome is durable or the rebuild is abandoned, and answer a chunk lost after admission `missing_chunks` or 503, never `verification_failed`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-011"
+title = "Rebuilds are admitted through a per-tenant limiter"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a tenant's completion would exceed its concurrent rebuild limit or rebuild byte budget"
+system = "v3 fake server (server rule 8)"
+action = "answer 429 with `Retry-After` before step 1 and start no rebuild, charge an admitted completion its `recipe_size` plus its `nar_size` when it reaches step 5, and never limit or charge a repeat of a running rebuild"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-012"
+title = "Staging evicts before refusing"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk upload entry would exceed the tenant's staging allowance, counted in bytes the tenant sent"
+system = "v3 fake server (server rule 9)"
+action = "evict the tenant's least recently stored unpinned staged chunks first and answer `staging_full` only when the entry still cannot fit"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-013"
+title = "Server-wide capacity is unavailable for every entry alike"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "the server's own storage capacity is exhausted"
+system = "v3 fake server (server rule 9)"
+action = "answer 503 for every chunk upload alike, whether or not another tenant holds the bytes, and never `staging_full`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-014"
+title = "Oversized bodies are refused within the cap"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 request declares a `Content-Length` over 32 MiB, or sends a body without `Content-Length` that passes 32 MiB"
+system = "v3 fake server (server rule 10)"
+action = "answer 413 before reading a declared oversized body and stop reading an undeclared one at 32 MiB with 413, checking a shorter undeclared body's framing against what was read"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-015"
+title = "Framing is checked against the received body"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a framed body continues past its computed length or ends before it"
+system = "v3 fake server (server rule 10)"
+action = "answer 400 `bad_request` for an overrun within the body cap, treat a shorter body as a broken connection, and keep chunks that completed before either was detected"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-016"
+title = "Staged chunks are retained for 24 hours"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a staged chunk was last `stored` less than 24 hours ago and was not evicted under the staging rule"
+system = "v3 fake server (server rule 9)"
+action = "keep it possessed and report it present"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-017"
+title = "The staging allowance has a floor"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a tenant with no other staged chunks uploads the chunks of one NAR of the largest admitted `nar_size` plus its recipe pieces"
+system = "v3 fake server (server rule 9)"
+action = "provide staging for the largest admitted `nar_size` plus up to 256 MiB of recipe pieces, storing every entry without eviction of this NAR's chunks or `staging_full`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-018"
+title = "Completion is idempotent with one rebuild per upload"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion is repeated while its upload is verifying, or after it is `verified`, `present` or `published`"
+system = "v3 fake server (step 0)"
+action = "answer `verifying` without starting a second rebuild, or the current state without any change, respectively"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-019"
+title = "Verified is durable before the reply"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a completion or small batch entry reports `verified`"
+system = "v3 fake server (completion and small batches)"
+action = "have the verified record durable before the reply is sent, so a restart after the reply still reports `verified`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-020"
+title = "Rate limits are per tenant"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "one tenant exceeds the server's request rate limit"
+system = "v3 fake server (server rule 10)"
+action = "answer that tenant's requests 429 with `Retry-After` while another tenant's requests are served normally"
+
+[[requirements]]
+id = "CLIENT-PROTO-SERVER-021"
+title = "Path-level present is tenant-scoped"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "tenant 2 declares, completes or batch-uploads a path that only tenant 1 holds"
+system = "v3 fake server (server rule 12)"
+action = "answer as for a path nobody holds (`open`, then verification), never `present`"

@@ -1,0 +1,14 @@
+[[bin]]
+name = "stockhouse-upload-fake"
+path = "src/main.rs"
+
+[dependencies]
+stockhouse-upload-fake = { workspace = true }
+
+[package]
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-upload-fake-bin"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true

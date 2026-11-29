@@ -1,7 +1,7 @@
 use crate::dispatch::ServerBackend;
 use crate::known::Known;
 use crate::outcome::{failure, waiting};
-use crate::transfer::CallAuth;
+use crate::transfer::{CallAuth, Transfer, V2Transfer};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use stockhouse_ingest::{Queue, QueueError, RetryKind, UploadEntry, UploadOutcome};
 use stockhouse_proto::{StorePath, UploadId};
@@ -106,6 +106,7 @@ impl Node {
 pub(crate) struct Group<'a> {
     pub(crate) backend: &'a ServerBackend,
     pub(crate) auth: &'a CallAuth,
+    pub(crate) transfer_engine: &'a dyn Transfer,
     pub(crate) known: &'a mut Known,
     pub(crate) facts: Closure,
     pub(crate) order: Vec<StorePath>,
@@ -132,6 +133,7 @@ impl<'a> Group<'a> {
         Ok(Self {
             backend,
             auth,
+            transfer_engine: &V2Transfer,
             known,
             facts,
             order,

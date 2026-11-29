@@ -1,0 +1,16 @@
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+stockhouse-chunk.workspace = true
+stockhouse-proto.workspace = true
+stockhouse-wire.workspace = true
+stockhouse-wire-v2.workspace = true
+
+[package]
+description = "Wire codecs for Stockhouse chunked uploads and small NAR batches"
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-wire-v3"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true

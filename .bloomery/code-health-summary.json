@@ -2,6 +2,19 @@
   "algorithm_version": 2,
   "crates": [
     {
+      "manifest_path": "packages/rust/bins/stockhouse-upload-fake/Cargo.toml",
+      "name": "stockhouse-upload-fake-bin",
+      "overall_score": 100.0,
+      "sloc": 3,
+      "subscores": {
+        "complexity": 0.0,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.0
+      }
+    },
+    {
       "manifest_path": "packages/rust/bins/stockhouse/Cargo.toml",
       "name": "stockhouse",
       "overall_score": 100.0,
@@ -25,6 +38,19 @@
         "duplication": 0.0,
         "nesting": 0.0,
         "size": 0.0
+      }
+    },
+    {
+      "manifest_path": "packages/rust/libs/chunk/Cargo.toml",
+      "name": "stockhouse-chunk",
+      "overall_score": 99.42,
+      "sloc": 730,
+      "subscores": {
+        "complexity": 0.49,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.09
       }
     },
     {
@@ -134,14 +160,14 @@
     {
       "manifest_path": "packages/rust/libs/test_support/Cargo.toml",
       "name": "stockhouse-test-support",
-      "overall_score": 99.9,
-      "sloc": 397,
+      "overall_score": 99.74,
+      "sloc": 415,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.1
+        "size": 0.26
       }
     },
     {
@@ -160,27 +186,79 @@
     {
       "manifest_path": "packages/rust/libs/upload/Cargo.toml",
       "name": "stockhouse-upload",
-      "overall_score": 99.42,
-      "sloc": 1380,
+      "overall_score": 98.74,
+      "sloc": 1537,
       "subscores": {
-        "complexity": 0.35,
-        "crateSize": 0.0,
+        "complexity": 0.31,
+        "crateSize": 0.74,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.24
+        "size": 0.21
       }
     },
     {
-      "manifest_path": "packages/rust/libs/upload_v2/Cargo.toml",
-      "name": "stockhouse-upload-v2",
-      "overall_score": 99.93,
-      "sloc": 1140,
+      "manifest_path": "packages/rust/libs/upload_fake/Cargo.toml",
+      "name": "stockhouse-upload-fake",
+      "overall_score": 99.55,
+      "sloc": 952,
+      "subscores": {
+        "complexity": 0.13,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.32
+      }
+    },
+    {
+      "manifest_path": "packages/rust/libs/upload_fake_core/Cargo.toml",
+      "name": "stockhouse-upload-fake-core",
+      "overall_score": 99.77,
+      "sloc": 853,
+      "subscores": {
+        "complexity": 0.13,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.1
+      }
+    },
+    {
+      "manifest_path": "packages/rust/libs/upload_stream/Cargo.toml",
+      "name": "stockhouse-upload-stream",
+      "overall_score": 100.0,
+      "sloc": 157,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.07
+        "size": 0.0
+      }
+    },
+    {
+      "manifest_path": "packages/rust/libs/upload_v2/Cargo.toml",
+      "name": "stockhouse-upload-v2",
+      "overall_score": 99.83,
+      "sloc": 1314,
+      "subscores": {
+        "complexity": 0.04,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.13
+      }
+    },
+    {
+      "manifest_path": "packages/rust/libs/upload_v3/Cargo.toml",
+      "name": "stockhouse-upload-v3",
+      "overall_score": 99.55,
+      "sloc": 996,
+      "subscores": {
+        "complexity": 0.22,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.22
       }
     },
     {
@@ -213,7 +291,7 @@
       "manifest_path": "packages/rust/libs/wire_v2/Cargo.toml",
       "name": "stockhouse-wire-v2",
       "overall_score": 99.86,
-      "sloc": 831,
+      "sloc": 843,
       "subscores": {
         "complexity": 0.14,
         "crateSize": 0.0,
@@ -221,9 +299,22 @@
         "nesting": 0.0,
         "size": 0.0
       }
+    },
+    {
+      "manifest_path": "packages/rust/libs/wire_v3/Cargo.toml",
+      "name": "stockhouse-wire-v3",
+      "overall_score": 100.0,
+      "sloc": 811,
+      "subscores": {
+        "complexity": 0.0,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.0
+      }
     }
   ],
-  "input_digest": "34297945211598cc22a5c897e14b15873301c13798592037b64c6c269aad0f9e",
+  "input_digest": "08f9e34e3b4740d8cb5610ebd206039b19893ce019e46e58e1f11aaaf90e79e4",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -247,15 +338,15 @@
   },
   "schema_version": 4,
   "workspace": {
-    "crate_count": 17,
-    "overall_score": 99.75,
-    "sloc": 12257,
+    "crate_count": 24,
+    "overall_score": 99.66,
+    "sloc": 17120,
     "subscores": {
       "complexity": 0.18,
-      "crateSize": 0.0,
+      "crateSize": 0.07,
       "duplication": 0.0,
       "nesting": 0.0,
-      "size": 0.07
+      "size": 0.1
     }
   }
 }

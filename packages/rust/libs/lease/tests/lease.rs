@@ -737,3 +737,32 @@ fn no_resolved_slot_means_no_network_and_success() {
     assert!(m.id_file().is_file());
     assert!(server.lines().is_empty());
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-V3-009"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-V3-013"))]
+#[test]
+fn v3_leases_use_v2_only_when_v3_is_offered() {
+    let machine = single_system();
+    for (mode, versions, expected) in [
+        (ProtocolMode::V3, "[1,2,3]", 0),
+        (ProtocolMode::Auto, "[1,3]", 0),
+        (ProtocolMode::V3, "[1,2]", 75),
+    ] {
+        let server = FakeServer::start(move |request| {
+            request.body.as_ref()?;
+            Some(match request.rel() {
+                "protocol" => offers(versions),
+                "v2/leases" => lease_results(request, &[("state", "renewed")]),
+                _ => panic!("unexpected renewal request"),
+            })
+        });
+        let (status, log, _) = run_mode(&machine, &server, mode, "", lease_source());
+        assert_eq!(status, expected, "{log}");
+        if expected == 0 {
+            assert_eq!(server.lines(), ["GET protocol", "POST v2/leases"]);
+        } else {
+            assert_eq!(server.lines(), ["GET protocol"]);
+            assert!(log.contains("server does not offer protocol v3"));
+        }
+    }
+}

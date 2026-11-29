@@ -7,7 +7,8 @@ protocol types, a loopback substitution proxy, server sign-in, durable
 post-build ingestion with authenticated server upload and lease renewal,
 credential sources and a NixOS module. The repository is public. Licensed
 `MIT OR Apache-2.0`. See `docs/P2_11K1_CLIENT_PROTOCOL_V2.md` for
-protocol v2 uploads and lease renewal, and `docs/P2_09_CLIENT_SERVER.md`
+protocol v2 uploads and lease renewal, `docs/PROTOCOL_V3_SERVER.md` for
+protocol v3 interoperability, and `docs/P2_09_CLIENT_SERVER.md`
 for sign-in.
 
 ## Public/private boundary
@@ -45,6 +46,7 @@ This repository is public from its first commit, and the server is private.
 | --- | --- |
 | `packages/rust/bins/stockhouse` | Thin binary: `main.rs` forwards `std::env::args()` to `stockhouse_cli::main` |
 | `packages/rust/libs/proto` | `stockhouse-proto`: store paths, hashes, narinfo, nix-cache-info, signatures, integrity, upload identity |
+| `packages/rust/libs/chunk` | `stockhouse-chunk`: content-defined chunking, streaming NAR parsing and recipes |
 | `packages/rust/libs/credentials` | `stockhouse-credentials`: `Secret`, `CredentialSource` (with the `invalidate` retry hook), the shared `CredentialSpec` (`file`, `systemd`, `server`), file and systemd sources |
 | `packages/rust/libs/token_store` | `stockhouse-token-store`: the sealed (XChaCha20-Poly1305, systemd credential key) or explicit plaintext token store, atomic writes and the cross-process lock |
 | `packages/rust/libs/auth` | `stockhouse-auth`: sign-in configuration, token and revocation endpoint client, the refreshing `ServerCredential`, logout, status and the `source` factory every consumer uses |
@@ -57,11 +59,17 @@ This repository is public from its first commit, and the server is private.
 | `packages/rust/libs/lease` | `stockhouse-lease`: the machine identity, system roots and authenticated lease renewal |
 | `packages/rust/libs/wire` | `stockhouse-wire`: upload and lease protocol v1 codecs (declarations, request paths, reply classification, machine identity, lease slots) |
 | `packages/rust/libs/wire_v2` | `stockhouse-wire-v2`: version negotiation, upload and lease batches, and v2 replies |
+| `packages/rust/libs/wire_v3` | `stockhouse-wire-v3`: presence, chunk and small NAR frames, and completion codecs |
 | `packages/rust/libs/upload` | `stockhouse-upload`: v1 upload backend, closure parsing, verified NAR streaming, and shared HTTP and negotiation |
+| `packages/rust/libs/upload_stream` | Bounded HTTP body streaming that preserves early upload replies |
 | `packages/rust/libs/upload_v2` | `stockhouse-upload-v2`: upload protocol selection, closure grouping, concurrent transfers, publish and recovery |
+| `packages/rust/libs/upload_v3` | `stockhouse-upload-v3`: resumable chunked and batched small NAR transfers |
+| `packages/rust/libs/upload_fake` | `stockhouse-upload-fake`: test-only loopback upload and lease fixture for all three wire versions |
+| `packages/rust/libs/upload_fake_core` | Test-only durable tenant state and v1/v2 fixture routes |
+| `packages/rust/bins/stockhouse-upload-fake` | Thin fixture binary used by the NixOS VM stories |
 | `packages/rust/libs/cli` | `stockhouse-cli`: command dispatch and exit status, including `login`, `logout`, `refresh`, `status --config` and `lease` |
 | `nix/module.nix` | The NixOS client module (`nixosModules.default`) |
-| `tests/` | Bloomery test subflake: module evaluation and NixOS VM tests; `tests/lib/fake_server.py` is the VM stories' fake OAuth server and private cache, and `tests/lib/upload_server.py` the fake upload and lease server for both wire versions |
+| `tests/` | Bloomery test subflake: module evaluation and NixOS VM tests; `tests/lib/fake_server.py` is the VM stories' fake OAuth server and private cache |
 | `.bloomery/specs/CLIENT/` | Code-facing specifications (EARS requirements and designs) |
 | `docs/` | Slice records and follow-ups |
 

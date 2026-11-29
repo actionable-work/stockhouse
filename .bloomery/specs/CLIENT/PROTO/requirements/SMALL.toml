@@ -1,0 +1,45 @@
+group = "SMALL"
+
+[[requirements]]
+id = "CLIENT-PROTO-SMALL-001"
+title = "Small NAR batches stay within the limits"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "an upload is pushed onto a small NAR batch"
+system = "`SmallBatch::push`"
+action = "return `SmallPushError::Duplicate` for a repeated identity, `InvalidSize` for a `nar_size` of 0 or over 1 MiB, and `BatchFull` at 256 entries or when the body would pass 32 MiB, leaving the batch unchanged"
+
+[[requirements]]
+id = "CLIENT-PROTO-SMALL-002"
+title = "Small NAR batch headers render canonically"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a nonempty small NAR batch is rendered"
+system = "small NAR batch renderer"
+action = "emit the framed header `{\"version\":3,\"nars\":[{\"id\":…,\"nar_size\":…}]}` with keys in that order and entries in push order, at most 64 KiB, and the exact `Content-Length`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SMALL-003"
+title = "Small NAR batch headers parse strictly"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a small NAR batch header is parsed with its `Content-Length`"
+system = "`SmallBatch::parse_header`"
+action = "check in order and return `TooLarge` for a header length over 64 KiB, `Malformed` for a header length of 0 or a header that is not the closed JSON object, `UnsupportedVersion`, `Count`, `InvalidField { index, field }`, `Duplicate { index }` and `LengthMismatch`"
+
+[[requirements]]
+id = "CLIENT-PROTO-SMALL-004"
+title = "Small NAR batch results are per entry"
+manual = false
+design = "design/proto.md"
+[requirements.ears]
+type = "event"
+trigger = "a 200 reply to a small NAR batch is classified"
+system = "small NAR batch reply classifier"
+action = "return one result per entry in request order echoing `id`, each a state `verified`, `present` or `published` or an error `verification_failed`, `unknown_upload`, `conflict`, `too_large` or `quota_exceeded`, and `ReplyError::Unexpected { status: 200 }` for `open`, any other value, a count or identity mismatch or an unknown key, and `TooLarge` over 64 KiB"
