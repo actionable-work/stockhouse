@@ -1,5 +1,4 @@
 [dependencies]
-bytes = { workspace = true }
 form_urlencoded = { workspace = true }
 futures-util = { workspace = true }
 reqwest = { workspace = true }
