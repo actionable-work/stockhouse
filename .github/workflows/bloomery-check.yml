@@ -27,3 +27,11 @@ jobs:
         run: nix --version
       - name: Bloomery check
         run: nix develop . --command bloomery check
+      - name: Failure details
+        if: failure()
+        run: |
+          nix develop . --command sh -c '
+            bloomery check failures
+            for f in $(bloomery check failures | grep -oE "^f[0-9]+"); do
+              bloomery check details "$f"
+            done'
