@@ -17,10 +17,14 @@ permissions:
 jobs:
   bloomery-check:
     name: bloomery check
-    # Pull requests from forks never run on the self-hosted runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, nixos]
+    # Fork pull requests fail on a hosted runner before checkout.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted", "nixos"]') }}
     steps:
+      - name: Refuse fork pull requests
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::fork pull requests are not built here"
+          exit 1
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Nix version
@@ -28,7 +32,7 @@ jobs:
       - name: Bloomery check
         run: nix develop . --command bloomery check
       - name: Failure details
-        if: failure()
+        if: failure() && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
         run: |
           nix develop . --command sh -c '
             bloomery check failures
