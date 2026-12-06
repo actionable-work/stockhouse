@@ -19,6 +19,7 @@ jobs:
     name: bloomery check
     # Fork pull requests fail on a hosted runner before checkout.
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted", "nixos"]') }}
+    timeout-minutes: 60
     steps:
       - name: Refuse fork pull requests
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
