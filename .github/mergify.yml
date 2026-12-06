@@ -1,0 +1,81 @@
+# actionable-work/stockhouse required check: bloomery check
+merge_protections:
+  - name: Enforce conventional commit
+    if: true
+    success_conditions:
+      - 'title ~= ^(fix|feat|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\(.+\))?!?:'
+  - name: No running checks
+    if:
+      - queue-position = -1
+      - '-head ~= ^mergify/merge-queue/'
+    success_conditions:
+      - not:
+          and:
+            - 'check-pending ~= ^(?!@mergify/Mergify Merge Protections$).+'
+  - name: CI Success
+    if: true
+    success_conditions:
+      - check-success = bloomery check
+  - name: Resolve all review threads
+    if: true
+    success_conditions:
+      - '#review-threads-unresolved = 0'
+  - name: Ready label
+    if: true
+    success_conditions:
+      - 'label = queue:ready'
+  - name: Same-repository head
+    if: true
+    success_conditions:
+      - head-repo-full-name = actionable-work/stockhouse
+  - name: Workflows and Mergify configuration unchanged
+    if: true
+    success_conditions:
+      - '-files ~= ^(\.github/workflows/|\.github/mergify\.ya?ml$|\.mergify\.ya?ml$|\.mergify/)'
+  - name: Readiness reset ran on this head
+    if: true
+    success_conditions:
+      - or:
+          - check-success = queue ready reset
+          - check-skipped = queue ready reset
+          - check-neutral = queue ready reset
+  - name: No merge conflict
+    if: true
+    success_conditions:
+      - '-conflict'
+  - name: Require code review
+    if:
+      - author != tghanken
+    success_conditions:
+      - '#approved-reviews-by >= 1'
+merge_protections_settings:
+  post_comment: true
+  reporting_method: check-runs
+  auto_merge_conditions: true
+merge_queue:
+  dequeued_label: dequeued
+  max_parallel_checks: 5
+  mode: serial
+  queued_label: queued
+  queue_controls_comment: false
+  reset_on_external_merge: always
+  skip_intermediate_results: false
+  status_comments: all
+queue_rules:
+  - name: main
+    update_method: merge
+    branch_protection_injection_mode: queue
+    merge_method: squash
+    # batch_size > 1 and max_parallel_checks > 1 keep checks on Mergify's
+    # batch branches so the queue never pushes to PR branches.
+    # Revisit queue-ready-reset.yml before lowering both to 1.
+    batch_size: 10
+    queue_conditions:
+      - base = main
+priority_rules:
+  - name: prioritize revert
+    priority: high
+    conditions:
+      - 'title ~= ^revert(?:\(.+\))?!?:'
+      - base = main
+    allow_checks_interruption: false
