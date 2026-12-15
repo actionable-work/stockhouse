@@ -22,18 +22,29 @@ merge_protections:
     success_conditions:
       - '#review-threads-unresolved = 0'
   - name: Ready label
+    description: >-
+      queue:ready, or a dependency update from the bot that changes only lock files.
     if: []
     success_conditions:
-      - 'label = queue:ready'
+      - or:
+          - 'label = queue:ready'
+          - and:
+              - author = actionable-dependency-bot[bot]
+              - head = deps/weekly-update
+              - '-files ~= ^(?!(.+/)?(Cargo|bloomery|flake)\.lock$)'
   - name: Same-repository head
     if: []
     success_conditions:
       - head-repo-full-name = actionable-work/stockhouse
-  - name: Gate configuration unchanged
-    if: []
+  - name: Gate configuration approved
+    description: >-
+      Changes to .github/ or the Mergify configuration need maintainer:approved, which a new push clears.
+    if:
+      - or:
+          - 'files ~= ^\.github/'
+          - 'files ~= ^\.mergify(\.yml$|/)'
     success_conditions:
-      - '-files ~= ^\.github/'
-      - '-files ~= ^\.mergify(\.yml$|/)'
+      - 'label = maintainer:approved'
   - name: Readiness reset succeeded
     if: []
     success_conditions:
@@ -48,6 +59,11 @@ merge_protections:
   - name: Require code review
     if:
       - author != tghanken
+      - not:
+          and:
+            - author = actionable-dependency-bot[bot]
+            - head = deps/weekly-update
+            - '-files ~= ^(?!(.+/)?(Cargo|bloomery|flake)\.lock$)'
     success_conditions:
       - '#approved-reviews-by >= 1'
 merge_protections_settings:
@@ -80,4 +96,12 @@ priority_rules:
       - base = main
       - 'title ~= ^revert(?:\([^)]+\))?!?:'
     priority: high
+    allow_checks_interruption: false
+  - name: Workflow and Mergify configuration changes
+    conditions:
+      - base = main
+      - or:
+          - 'files ~= ^\.github/'
+          - 'files ~= ^\.mergify(\.yml$|/)'
+    priority: 2500
     allow_checks_interruption: false
