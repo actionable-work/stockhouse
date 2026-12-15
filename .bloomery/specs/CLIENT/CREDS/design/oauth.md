@@ -30,6 +30,7 @@ client_id = "stockhouse-cli"
 scopes = ["cache:read", "cache:write"]
 private_tier = "https://cache.example.invalid/t/1/"
 request_timeout_secs = 30                        # optional, 1–300, default 30
+test_only_bypass_invalidation_guard = false       # optional, isolated tests only
 
 [endpoints]
 authorization = "https://example.invalid/oauth/authorize"
@@ -55,6 +56,7 @@ key_credential = "stockhouse-token-key"          # sealed only
 | `scopes` empty, a duplicate, or a scope with a character outside RFC 6749 `scope-token` (`%x21 / %x23-5B / %x5D-7E`) | `InvalidScope` |
 | `request_timeout_secs` outside 1–300 | `InvalidTimeout` |
 | `directory` relative, with a `.` or `..` component, or under `/nix/store`; `sealed` without a valid systemd credential name (`key_credential` non-empty, not `.`/`..`, no `/`); `file` with a `key_credential` | `InvalidStore` |
+| Test bypass enabled with either host outside the [allowed set](#test-only-invalidation-bypass) | `UnsafeTestInvalidationOverride` |
 
 The `authorization` endpoint may keep a query (RFC 6749 §3.1); the client
 appends its parameters to it. The private tier may have a different origin
@@ -271,8 +273,9 @@ pool.
    once, recording nothing.
 2. The stored access token differs from `rejected` (another process has
    already replaced it): return `true`; the retry uses the stored token.
-3. The set has no refresh token, was obtained less than 60 s ago, or this
-   source performed an invalidation-forced refresh less than 60 s ago: a
+3. The set has no refresh token, or the [test bypass](#test-only-invalidation-bypass)
+   is off and either the set or the last forced refresh by this source
+   is less than 60 s old. In these cases a
    retry is not worthwhile on its own (a token that fresh being refused is a
    server-side denial, and refreshing again would only churn the grant). But
    a server may stop accepting the old access token as soon as it rotates,
@@ -293,6 +296,53 @@ store holds a different access token. So after a 401:
 
 A consumer retries at most once per request (proxy:
 `CLIENT-PROXY-CREDENTIAL-006`); `invalidate` never sends anything itself.
+
+### Test-only invalidation bypass
+
+For `CLIENT-CREDS-REFRESH-017` through `-026`, a harness may put
+`test_only_bypass_invalidation_guard = true` at the top level of its
+version 1 sign-in TOML before any table. Load that file through the server
+credential spec when starting the consumer. Omission and `false` keep both
+limits everywhere. Wrong types give `AuthConfigError::Parse`. Provide no
+environment switch or CLI flag. The NixOS option
+`services.stockhouse.auth.testOnlyBypassInvalidationGuard` renders this boolean.
+
+After ordinary validation, `AuthConfig::parse` requires **both** `server`
+and `private_tier` to pass the following test when enabled. The latter can
+have a separate origin and receives the access token. Check each parsed
+host without DNS lookup. Accept a loopback IP literal or an RFC 6761
+test name. Remove one trailing dot and compare case-insensitively.
+Accept `test`, `invalid` and names ending in `.test` or `.invalid` with
+no empty labels. Refuse everything else, including `localhost`,
+`x.invalid.example.com` and private addresses. IPv4-mapped IPv6 literals
+such as `::ffff:127.0.0.1` are deliberately refused even for mapped
+loopback. HTTP still requires loopback. All OAuth endpoints still
+share the server origin.
+
+On refusal return `AuthConfigError::UnsafeTestInvalidationOverride` before
+opening the token store or making requests. Its exact display text is
+`sign-in configuration test_only_bypass_invalidation_guard requires loopback IPs or test, .test, invalid or .invalid hosts for server and private_tier`.
+Session commands keep their command prefix and exit 2. The source factory
+propagates the error to consumers without falling back to ordinary refresh.
+
+Keep the validated opt-in private to the configuration. Validate only
+at parse time. Only tests mutate the public URL fields. In the shared construction path
+emit one fixed WARN line on stderr per enabled credential, including when
+built through `new` or the factory, never per request or just for parsing.
+
+```text
+WARN stockhouse-auth: test-only automatic invalidation guard bypass active
+```
+
+Skip only the two time comparisons in step 3. Keep the missing-refresh-token
+case, replacement checks, lock and re-read, one retry per request, 60 s
+expiry skew, 10 s transient backoff and explicit refresh semantics. No
+timestamp, binding or store format changes. A second independent rejection
+can now cause a second refresh immediately, so use isolated test grants.
+
+The bypass does not help a held identity that answers 503. As before,
+`resend.rs` backs off 2 s, then 4 s, or uses `Retry-After` capped at 30 s.
+The ingest job's own backoff follows.
 
 ### Explicit refresh
 

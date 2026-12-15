@@ -286,9 +286,9 @@ and is never sent as an empty bearer.
   after the failed read, no attempt is consumed, and upload entries keep
   their `nar_sent` state for the next job.
 - A 401 reply makes the backend call `CredentialSource::invalidate(&sent)`.
-  The signed-in credential declines a forced refresh within 60 s
+  By default the signed-in credential declines a forced refresh within 60 s
   (`INVALIDATE_GUARD_SECS`) of obtaining its token, so a 401 in that window
-  is `Retry(Transient)` without a retry; this is intended.
+  normally yields `Retry(Transient)` without a retry. The [test bypass](../../CREDS/design/oauth.md#test-only-invalidation-bypass) changes only the two age checks.
   Only when it returns `true` does it read the credential again and send the
   same request once more (a NAR upload is dumped again). When it returns
   `false`, or the retry is also answered 401, the job is

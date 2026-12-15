@@ -49,6 +49,9 @@ impl ServerCredential {
 
     /// A credential over an explicit store (tests).
     pub fn with_store(store: Store, config: Arc<AuthConfig>, clock: Arc<dyn Clock>) -> Self {
+        if config.test_only_bypass_invalidation_guard {
+            eprintln!("WARN stockhouse-auth: test-only automatic invalidation guard bypass active");
+        }
         Self {
             config,
             store,
@@ -185,6 +188,19 @@ impl ServerCredential {
 }
 
 impl ServerCredential {
+    fn invalidation_guarded(&self, obtained_at: u64) -> bool {
+        if self.config.test_only_bypass_invalidation_guard {
+            return false;
+        }
+        let now = self.clock.now();
+        let recently_forced = self
+            .memory()
+            .forced_at
+            .is_some_and(|at| now < at + INVALIDATE_GUARD_SECS);
+        let young = now < obtained_at + INVALIDATE_GUARD_SECS;
+        young || recently_forced
+    }
+
     /// Waits for any refresh in progress (it holds the lock) and reports
     /// whether it replaced the rejected token: a server may stop accepting
     /// the old token before the refreshing process has stored the new one.
@@ -214,13 +230,7 @@ impl CredentialSource for ServerCredential {
             // Another process already replaced it; retrying uses the new one.
             return true;
         }
-        let now = self.clock.now();
-        let recently_forced = self
-            .memory()
-            .forced_at
-            .is_some_and(|at| now < at + INVALIDATE_GUARD_SECS);
-        let young = now < set.obtained_at + INVALIDATE_GUARD_SECS;
-        if set.refresh_token.is_none() || young || recently_forced {
+        if set.refresh_token.is_none() || self.invalidation_guarded(set.obtained_at) {
             return self.replaced_after_lock(rejected);
         }
         self.memory().rejected = Some(digest(rejected));

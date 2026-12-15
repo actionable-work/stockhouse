@@ -181,6 +181,7 @@ Options under `services.stockhouse.auth`:
 | --- | --- | --- |
 | `enable` | bool, false | sign the private tier in to the server |
 | `server` | str | server origin, for example `https://example.invalid/` |
+| `testOnlyBypassInvalidationGuard` | bool, false | test-only `test_only_bypass_invalidation_guard` in sign-in TOML, subject to the [parser host check](../../CREDS/design/oauth.md#test-only-invalidation-bypass) |
 | `endpoints.authorization`, `endpoints.token`, `endpoints.deviceAuthorization`, `endpoints.revocation` | str | absolute endpoint URLs on that origin |
 | `clientId` | str | the public client ID |
 | `scopes` | list of str | requested scopes |

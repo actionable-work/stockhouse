@@ -25,12 +25,15 @@ struct Signed {
     entry: Entry,
 }
 
-fn write_auth(fake: &FakeServer, root: &std::path::Path) -> AuthConfig {
+fn write_auth(fake: &FakeServer, root: &std::path::Path, bypass: bool) -> AuthConfig {
     let store = format!(
         "mode = \"file\"\ndirectory = \"{}\"",
         root.join("store").display()
     );
-    let text = fake.config(&store);
+    let mut text = fake.config(&store);
+    if bypass {
+        text.insert_str(0, "test_only_bypass_invalidation_guard = true\n");
+    }
     std::fs::write(root.join("auth.toml"), &text).unwrap();
     AuthConfig::parse(&text).unwrap()
 }
@@ -38,11 +41,15 @@ fn write_auth(fake: &FakeServer, root: &std::path::Path) -> AuthConfig {
 /// A proxy whose private tier is the fake's `/t/1/`, signed in with a
 /// session obtained two minutes ago.
 async fn signed(expires_in: u64) -> Signed {
+    signed_session(expires_in, false).await
+}
+
+async fn signed_session(expires_in: u64, bypass: bool) -> Signed {
     let fake = FakeServer::start().await;
     let root = temp_dir();
     std::fs::create_dir_all(root.join("store")).unwrap();
     std::fs::set_permissions(root.join("store"), std::fs::Permissions::from_mode(0o700)).unwrap();
-    let auth = write_auth(&fake, &root);
+    let auth = write_auth(&fake, &root, bypass);
     let (access, refresh) = {
         let mut state = fake.state();
         state.issue();
@@ -58,7 +65,7 @@ async fn signed(expires_in: u64) -> Signed {
         expires_at: now() + expires_in,
         refresh_token: Some(Secret::new(refresh.into_bytes())),
         scope: None,
-        obtained_at: now() - 120,
+        obtained_at: if bypass { now() } else { now() - 120 },
     };
     store.write(&lock, &set).unwrap();
     drop(lock);
@@ -126,7 +133,15 @@ async fn credentials_are_resolved_off_the_async_workers() {
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-CREDENTIAL-006"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_401_with_a_refreshable_credential_is_retried_once() {
-    let s = signed(500).await;
+    for bypass in [false, true] {
+        check_a_401_with_a_refreshable_credential_is_retried_once(
+            signed_session(500, bypass).await,
+        )
+        .await;
+    }
+}
+
+async fn check_a_401_with_a_refreshable_credential_is_retried_once(s: Signed) {
     // Validates the tier's nix-cache-info, so the 401 hits the narinfo.
     let warm = format!("/{}.narinfo", hash_for("warm"));
     assert_eq!(s.proxy.status(&warm).await, 404);
@@ -145,7 +160,12 @@ async fn a_401_with_a_refreshable_credential_is_retried_once() {
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-CREDENTIAL-007"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repeated_401_is_a_503_never_a_miss() {
-    let s = signed(500).await;
+    for bypass in [false, true] {
+        check_a_repeated_401_is_a_503_never_a_miss(signed_session(500, bypass).await).await;
+    }
+}
+
+async fn check_a_repeated_401_is_a_503_never_a_miss(s: Signed) {
     for _ in 0..2 {
         s.fake.state().script(
             &format!("/t/1/{}", s.entry.narinfo_path()),
@@ -165,7 +185,12 @@ async fn a_repeated_401_is_a_503_never_a_miss() {
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-CREDENTIAL-011"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_signed_out_credential_is_a_503() {
-    let s = signed(500).await;
+    for bypass in [false, true] {
+        check_a_signed_out_credential_is_a_503(signed_session(500, bypass).await).await;
+    }
+}
+
+async fn check_a_signed_out_credential_is_a_503(s: Signed) {
     s.fake.state().revoke_family();
     assert_eq!(s.proxy.status(&s.narinfo()).await, 503);
     assert_eq!(
@@ -266,7 +291,7 @@ fn server_credentials_belong_to_the_private_tier() {
 async fn the_access_token_is_only_for_its_own_tier() {
     let fake = FakeServer::start().await;
     let root = temp_dir();
-    write_auth(&fake, &root);
+    write_auth(&fake, &root, false);
     // A port that was free a moment ago; the proxy must not take it.
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()

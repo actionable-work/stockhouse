@@ -272,3 +272,24 @@ fn sign_in_output_never_contains_secrets() {
         assert!(!output.contains("canary-description"), "{output}");
     }
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-023"))]
+#[test]
+fn unsafe_test_bypass_is_a_usage_error() {
+    let s = Setup::new();
+    let config = std::fs::read_to_string(&s.config)
+        .unwrap()
+        .replace(&s.fake.url("t/1/"), "https://localhost/t/1/");
+    std::fs::write(
+        &s.config,
+        format!("test_only_bypass_invalidation_guard = true\n{config}"),
+    )
+    .unwrap();
+    for command in ["login", "logout", "refresh", "status"] {
+        let expected = format!(
+            "stockhouse {command}: sign-in configuration test_only_bypass_invalidation_guard requires loopback IPs or test, .test, invalid or .invalid hosts for server and private_tier\n"
+        );
+        assert_eq!(s.cli(command, &[]), (2, String::new(), expected));
+    }
+    assert!(!s.config.with_file_name("store").join("lock").exists());
+}

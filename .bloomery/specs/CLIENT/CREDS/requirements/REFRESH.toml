@@ -161,7 +161,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "`invalidate` is called with the stored access token while no token set is stored, the set has no refresh token, the set was obtained less than 60 s ago, or this source performed an invalidation-forced refresh less than 60 s ago"
+trigger = "`invalidate` is called with the stored access token while no token set is stored, the set has no refresh token, or the test bypass is inactive and either the set was obtained less than 60 s ago or this source performed an invalidation-forced refresh less than 60 s ago"
 system = "server credential"
 action = "return `false` at once when no token set is stored; otherwise wait for the store lock (held by any refresh in progress) and return `true` if the store then holds a different access token, else `false`; in every case record nothing and send no request"
 
@@ -175,3 +175,113 @@ type = "event"
 trigger = "a refresh failed transiently less than 10 s ago and another `credential` call, including one queued on the in-process mutex, needs a refresh"
 system = "server credential"
 action = "send no request and return the current access token if it has not expired and is not rejected, otherwise `CredentialError::RefreshUnavailable`"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-017"
+title = "Automatic invalidation keeps both limits by default"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the sign-in configuration omits `test_only_bypass_invalidation_guard` or sets it to `false`"
+system = "server credential"
+action = "apply both 60 s limits in REFRESH-011 and REFRESH-015 on every origin"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-018"
+title = "Validate the test opt-in once at parse time"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "an otherwise valid sign-in configuration sets `test_only_bypass_invalidation_guard = true` and each of `server` and `private_tier` has a loopback IP literal or a DNS name equal to test or invalid or ending in .test or .invalid (case-insensitive after removing one trailing dot, with no empty labels)"
+system = "auth configuration parser"
+action = "enable the test bypass in the parsed configuration"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-019"
+title = "Unsafe test overrides are rejected"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "an otherwise valid sign-in configuration sets `test_only_bypass_invalidation_guard = true` and either host fails the REFRESH-018 check"
+system = "auth configuration parser"
+action = "return `AuthConfigError::UnsafeTestInvalidationOverride` displaying exactly `sign-in configuration test_only_bypass_invalidation_guard requires loopback IPs or test, .test, invalid or .invalid hosts for server and private_tier`"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-020"
+title = "Active bypass warns once per credential"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a server credential is constructed with the validated bypass active"
+system = "server credential"
+action = "emit exactly one WARN line to stderr reading `WARN stockhouse-auth: test-only automatic invalidation guard bypass active` with no dynamic data"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-021"
+title = "No warning by default"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a server credential is constructed with `test_only_bypass_invalidation_guard` omitted or false"
+system = "server credential"
+action = "emit no bypass warning"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-022"
+title = "Propagate an unsafe override"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the server source file fails REFRESH-019"
+system = "credential source factory"
+action = "return `AuthConfigError::UnsafeTestInvalidationOverride`"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-023"
+title = "Report an unsafe override"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "login, logout, refresh or status loads a configuration that fails REFRESH-019"
+system = "CLI"
+action = "exit with status 2 and exactly `stockhouse <command>: sign-in configuration test_only_bypass_invalidation_guard requires loopback IPs or test, .test, invalid or .invalid hosts for server and private_tier` on stderr followed by a newline"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-024"
+title = "Remember immediate rejection"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the validated bypass is enabled and `invalidate` receives the stored access token with a refresh token present, even in the same second as issuance and a previous forced refresh"
+system = "server credential"
+action = "record the rejection for the next locked refresh subject to REFRESH-016"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-025"
+title = "Permit an immediate retry"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the validated bypass is enabled and `invalidate` receives the stored access token with a refresh token present, even in the same second as issuance and a previous forced refresh"
+system = "server credential"
+action = "return `true`"
+
+[[requirements]]
+id = "CLIENT-CREDS-REFRESH-026"
+title = "Defer network activity"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the validated bypass is enabled and `invalidate` receives the stored access token with a refresh token present, even in the same second as issuance and a previous forced refresh"
+system = "server credential"
+action = "send no request during invalidation"

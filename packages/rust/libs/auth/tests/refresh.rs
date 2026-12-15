@@ -430,3 +430,145 @@ fn transient_refresh_failures_back_off() {
     assert!(credential.credential().is_ok());
     assert_eq!(s.token_requests(), 2);
 }
+
+fn configured(setting: Option<bool>) -> Setup {
+    let mut s = Setup::new();
+    if let Some(value) = setting {
+        let path = s.root.join("auth.toml");
+        let original = std::fs::read_to_string(&path).unwrap();
+        let text = format!("test_only_bypass_invalidation_guard = {value}\n{original}");
+        std::fs::write(path, &text).unwrap();
+        s.config = Arc::new(AuthConfig::parse(&text).unwrap());
+    }
+    s
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-017"))]
+#[test]
+fn both_guard_boundaries_apply_by_default() {
+    for setting in [None, Some(false)] {
+        let s = configured(setting);
+        let credential = s.credential();
+        let (access, _) = s.sign_in(NOW - 59, NOW + 541);
+        assert!(!credential.invalidate(&secret(&access)));
+        s.clock.set(NOW + 1);
+        assert!(credential.invalidate(&secret(&access)));
+        let forced = credential.credential().unwrap();
+        s.store(
+            &expose(&forced),
+            Some("synthetic-refresh"),
+            NOW - 120,
+            NOW + 480,
+        );
+        s.clock.set(NOW + 60);
+        assert!(!credential.invalidate(&forced));
+        s.clock.set(NOW + 61);
+        assert!(credential.invalidate(&forced));
+        assert_eq!(s.token_requests(), 1);
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-022"))]
+#[test]
+fn factory_propagates_unsafe_override() {
+    let s = configured(Some(true));
+    let path = s.root.join("auth.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace(&s.fake.url("t/1/"), "https://localhost/"),
+    )
+    .unwrap();
+    assert_eq!(
+        source(Some(&CredentialSpec::Server(path))).err(),
+        Some(AuthConfigError::UnsafeTestInvalidationOverride)
+    );
+    assert!(!s.root.join("store/lock").exists());
+}
+
+#[test]
+#[ignore]
+fn warning_child() {
+    let Some(path) = std::env::var_os("STOCKHOUSE_WARNING_CONFIG") else {
+        return;
+    };
+    let spec = CredentialSpec::Server(path.into());
+    for _ in 0..2 {
+        let credential = source(Some(&spec)).unwrap().shared();
+        for _ in 0..2 {
+            assert_eq!(
+                credential.credential().err(),
+                Some(CredentialError::SignedOut)
+            );
+        }
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-020"))]
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-021"))]
+#[test]
+fn only_enabled_credentials_warn_once() {
+    for setting in [None, Some(false), Some(true)] {
+        let s = configured(setting);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "warning_child", "--ignored", "--nocapture"])
+            .env("STOCKHOUSE_WARNING_CONFIG", s.root.join("auth.toml"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let expected = if setting == Some(true) {
+            "WARN stockhouse-auth: test-only automatic invalidation guard bypass active\n"
+        } else {
+            ""
+        };
+        assert_eq!(output.stderr, expected.repeat(2).as_bytes());
+        assert!(!String::from_utf8(output.stdout).unwrap().contains("WARN"));
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-024"))]
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-025"))]
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-026"))]
+#[test]
+fn same_second_rejections_defer_each_refresh_until_resolution() {
+    let s = configured(Some(true));
+    let (access, _) = s.sign_in(NOW, NOW + 600);
+    let credential = s.credential();
+    let mut current = secret(&access);
+    for count in 0..2 {
+        assert!(credential.invalidate(&current));
+        assert_eq!(s.token_requests(), count);
+        let next = credential.credential().unwrap();
+        assert_ne!(expose(&next), expose(&current));
+        assert_eq!(s.token_requests(), count + 1);
+        current = next;
+    }
+}
+
+#[test]
+fn bypass_keeps_refresh_prerequisites_skew_and_backoff() {
+    let s = configured(Some(true));
+    let credential = s.credential();
+    s.store("no-refresh", None, NOW, NOW + 600);
+    assert!(!credential.invalidate(&secret("no-refresh")));
+    let (old, _) = s.sign_in(NOW, NOW + 600);
+    assert!(credential.invalidate(&secret(&old)));
+    let (replacement, _) = s.sign_in(NOW, NOW + 600);
+    assert_eq!(expose(&credential.credential().unwrap()), replacement);
+    assert_eq!(s.token_requests(), 0);
+    s.clock.set(NOW + 540);
+    s.fake
+        .state()
+        .script("/oauth/token", Scripted::json(503, ""));
+    assert_eq!(expose(&credential.credential().unwrap()), replacement);
+    assert_eq!(s.token_requests(), 1);
+    assert!(credential.invalidate(&secret(&replacement)));
+    assert_eq!(
+        credential.credential().err(),
+        Some(CredentialError::RefreshUnavailable)
+    );
+    assert_eq!(s.token_requests(), 1);
+    s.clock.set(NOW + 550);
+    assert!(credential.credential().is_ok());
+    assert_eq!(s.token_requests(), 2);
+}
