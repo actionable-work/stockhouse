@@ -5,22 +5,9 @@ args: let
   m = import ./lib/module.nix args;
   inherit (m) lib evaluate;
   inherit (args) pkgs;
-  authBase = lib.recursiveUpdate m.base {
-    proxy.private = {
-      url = "https://cache.example.invalid/t/1/";
-      credentialFile = null;
-    };
-    auth = {
-      enable = true;
-      server = "https://example.invalid/";
-      endpoints = lib.genAttrs ["authorization" "token" "deviceAuthorization" "revocation"] (n: "https://example.invalid/oauth/${n}");
-      clientId = "stockhouse-cli";
-      scopes = ["cache:read"];
-    };
-  };
-  cfg = evaluate m.default authBase;
+  cfg = evaluate m.default m.variants.wrapper;
   auth = cfg.services.stockhouse.auth;
-  noKey = evaluate m.default (lib.recursiveUpdate authBase {auth.store.createKey = false;});
+  noKey = evaluate m.default m.variants.noKey;
   keyUnit = cfg.systemd.services.stockhouse-token-key;
   proxyUnit = cfg.systemd.services.stockhouse-proxy;
   systemdRun = "${cfg.systemd.package}/bin/systemd-run";

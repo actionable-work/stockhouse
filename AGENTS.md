@@ -81,15 +81,21 @@ Use the Nix shell from `flake.nix`. Run Bloomery natively, never through
 - Stage new files (`git add -A`) before any nix command, because the flake
   reads the git index.
 - `nix fmt` formats Rust, TOML, Nix and shell files.
-- `nix develop . --command bloomery check` validates specs, tests,
-  compilation and static checks. Every run rewrites
-  `.bloomery/code-health-summary.json`; commit that rewrite. Never pass
-  `--no-write` to avoid it. Use it only for read-only inspection.
+- `nix develop . --command bloomery check` validates specs, builds, tests,
+  slow waits, yanked versions, code health, durations and Nix evaluation costs.
+  Review and commit rewritten `.bloomery/*-summary.json` files. Reserve
+  `--no-write` for read-only inspection.
+- Initialize budgets on a new CI system with
+  `bloomery check --init-durations --init-eval-costs`. This rebuilds cached
+  checks. Review first measurements with `bloomery check timings` and
+  `bloomery check timings --binaries`. Investigate intermittent failures
+  with `bloomery check flakes`.
 - On failure, use `bloomery check details fN --run <run>`. For scores, use
   `bloomery check health`.
 - After dependency or crate-layout changes, run
   `nix develop . --command bloomery sync`. `Cargo.lock` and `bloomery.lock`
-  are generated; never hand-edit them.
+  are generated. Never hand-edit them. Sync refreshes the crates.io yank
+  snapshot. Rust updates have a seven-day cooldown.
 - Before committing, also run `nix flake check`, which includes the VM tests.
 - Do not substitute `cargo test`, `cargo check` or `cargo clippy` for
   validation unless explicitly asked.

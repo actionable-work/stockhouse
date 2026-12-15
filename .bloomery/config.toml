@@ -64,6 +64,12 @@ size = 20
 [checks.crates]
 enable = true
 
+[checks.evalCost]
+allocatedBytes = 268435456
+enable = true
+regressionPercent = 10
+thunks = 2000000
+
 [checks.licenses]
 allow = []
 deny = []
@@ -79,6 +85,11 @@ enable = true
 [checks.packages]
 enable = true
 
+[checks.slowTests]
+enable = true
+playwrightRoots = []
+thresholdMs = 1000
+
 [checks.specifications]
 enable = true
 maxRequirementsPerTest = 5
@@ -86,6 +97,17 @@ maxTestsPerRequirement = 5
 maxUntiedTests = 0
 requireCrateOwnership = false
 untiedTests = "report"
+
+[checks.testDuration]
+baseline = ".bloomery/test-duration-summary.json"
+binaryMs = 15000
+checkMs = 180000
+enable = true
+maxExceptionsPerCrate = 5
+playwrightTestMs = 10000
+regressionMs = 2000
+regressionPercent = 50
+rustTestMs = 5000
 
 [checks.unusedDependencies]
 compiler = true
@@ -104,6 +126,9 @@ unsound = "warn"
 [checks.workspaceDependencies]
 enable = true
 
+[checks.yanked]
+enable = true
+
 [devShell]
 enable = true
 packages = []
@@ -111,7 +136,8 @@ shellHook = ""
 
 [flakes.tests]
 apps = false
-checks = "individual"
+# The root flake exposes these checks for per-check evaluation budgets.
+checks = "none"
 packages = false
 path = "tests"
 
@@ -175,3 +201,7 @@ paths = ["packages/rust/**/*.rs"]
 
 [specs]
 dir = "specs"
+
+[sync]
+cooldownDays = 7
+cooldownExempt = []

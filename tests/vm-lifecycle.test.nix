@@ -2,6 +2,7 @@
 # configuration upgrade and rollback apply to the running services.
 args:
 (import ./lib/vm.nix args).story "lifecycle" {
+  withUpgrade = true;
   passthru.bloomery = [
     "CLIENT-INTEGRATION-VM-007"
     "CLIENT-INTEGRATION-VM-009"

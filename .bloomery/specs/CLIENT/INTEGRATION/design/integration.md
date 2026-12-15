@@ -320,8 +320,12 @@ sets `narinfo-cache-negative-ttl = 0`, because every build first queries the
 proxy and a cached miss would hide the later upload, and it keeps the
 writable store on disk so built paths survive the reboot story.
 
-`tests/module-{proxy,ingest,auth,upload,lease}.test.nix` evaluate the module without a VM
-to check generated units, configuration and assertions.
+The fast module stories use `lib.evalModules` with a minimal host schema to
+inspect generated settings and isolate Stockhouse assertion failures.
+`tests/module-nixos.test.nix` also evaluates the valid settings with
+`nixosSystem` on container hosts. It checks all NixOS assertions (including
+users and groups), forces warnings and renders every Stockhouse service and
+timer through the real systemd option types without building a VM.
 
 ### Sign-in stories
 
@@ -347,7 +351,12 @@ is not a model of any real server:
   story asserts never happens.
 - Access token lifetime is set through a control route (`/__fake/*`, which
   also approves device codes, revokes a family and reports counters); the
-  refresh story uses a lifetime that expires during the test.
+  refresh story advances the shared VM clock. One private lookup inside the
+  proactive window triggers refresh and another succeeds past the original
+  deadline. In each of two rounds past the current token deadline, four
+  refresh commands race four private lookups. Every command must succeed,
+  every lookup must return 200 and the fake must record rotation without
+  reuse or overlapping refreshes. The client remains signed in.
 - `/t/1/` is a private cache requiring a current access token
   (`Authorization: Bearer`) and answering 401 otherwise, serving narinfo and
   NARs copied in by the test from a daemon-signed local build.

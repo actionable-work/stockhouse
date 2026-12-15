@@ -7,11 +7,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1795819022,
-        "narHash": "sha256-MxWmD9yrZPu0Zq1qFJ7rJAd96GAlsb+XWXQXRqRpl/o=",
+        "lastModified": 1797356828,
+        "narHash": "sha256-+qGuSEn0jG/3kgFgYlefqORTPvvHCcvb6PYKLHceTTg=",
         "owner": "actionable-work",
         "repo": "bloomery",
-        "rev": "2c9b0205f14df8bbaf47e800b74476193f9d59df",
+        "rev": "0801a66abc347a606486622cb1eb64fe9d7c8b86",
         "type": "github"
       },
       "original": {

@@ -307,3 +307,14 @@ type = "event"
 trigger = "the uploader uses the `server` backend, with or without `uploader.maxInflightNars`"
 system = "NixOS module"
 action = "write `max_inflight_nars` with the option value, default 4, into the generated server backend and fail an assertion for a value outside 1 to 16"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-029"
+title = "Valid module settings integrate with NixOS"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "NixOS evaluates the base configuration or a valid variant from the module stories"
+system = "NixOS module"
+action = "satisfy all host assertions and allow evaluation of host warnings and the rendered text of every Stockhouse systemd unit"

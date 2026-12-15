@@ -62,7 +62,7 @@ reqwest = { default-features = false, features = [
 serde = { default-features = false, features = [
   "derive",
   "std",
-], version = "=1.0.229" }
+], version = "=1.0.228" }
 serde_json = { default-features = false, features = [
   "std",
 ], version = "=1.0.154" }

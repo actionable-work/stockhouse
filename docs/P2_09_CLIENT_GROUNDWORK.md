@@ -26,6 +26,13 @@ behavior below is an EARS requirement there and is traced to a test.
   `tests:module-{proxy,ingest}` and four NixOS VM stories
   (`tests:vm-{proxy,substitution,durability,lifecycle}-nix-{2_34,2_31}`), each
   run with Nix 2.34.8 and with Nix 2.31.5 as both client and daemon.
+- The Bloomery update adds `tests:module-nixos` (MODULE-029). The fast
+  module tests use a minimal host schema. Checking host assertions, warnings
+  and rendered systemd units for all 19 valid configurations requires a
+  separate NixOS module evaluation per configuration. Sharing the package
+  set brought the measured cost down to 1,974,967,856 allocated bytes and
+  22,003,480 thunks. Only this check gets that allowance. The workspace
+  limits and regression threshold stay unchanged.
 - The VM tests cover the loopback listener and credential isolation (bearer
   header present, absent from argv, units, config and journal). They also
   cover hook → queue → `nix-copy` upload with a daemon-signed path, deletion

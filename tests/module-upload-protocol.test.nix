@@ -5,18 +5,12 @@ args: let
   withUpload = uploader: evaluate m.default (lib.recursiveUpdate base {uploader = {backend = "server";} // uploader;});
   configFile = output:
     lib.last (lib.splitString " " output.systemd.services.stockhouse-uploader.serviceConfig.ExecStart);
-  explicit = configFile (withUpload {
-    protocol = "v2";
-    maxInflightNars = 16;
-  });
-  v1 = configFile (withUpload {
-    protocol = "v1";
-    maxInflightNars = 1;
-  });
-  v3Output = withUpload {protocol = "v3";};
+  explicit = configFile (evaluate m.default m.variants.v2);
+  v1 = configFile (evaluate m.default m.variants.v1);
+  v3Output = evaluate m.default m.variants.v3;
   v3 = configFile v3Output;
   v3Lease = lib.last (lib.splitString " " v3Output.systemd.services.stockhouse-lease.serviceConfig.ExecStart);
-  uploaderFile = configFile (withUpload {});
+  uploaderFile = configFile (evaluate m.default m.variants.auto);
 in {
   module-upload-protocol = assert hasFailure (withUpload {maxInflightNars = 0;}) "maxInflightNars";
   assert hasFailure (withUpload {maxInflightNars = 17;}) "maxInflightNars";

@@ -125,6 +125,35 @@ async fn verified_nar_bytes_stream_completely() {
     assert_eq!(fetch(&proxy, &route(&entry)).await.2, Ok(entry.nar));
 }
 
+/// Accept a 200 with the declared length and a non-timeout body decode error,
+/// or Hyper's incomplete message before headers. For HTTP upstreams the
+/// latter must follow a request for the corrupt NAR itself.
+async fn assert_incomplete(proxy: &Proxy, entry: &Entry, private: Option<&Fixture>) {
+    let url = format!("{}{}", proxy.base, route(entry));
+    match proxy.client.get(url).send().await {
+        Ok(response) => {
+            assert_eq!(response.status().as_u16(), 200);
+            assert_eq!(response.content_length(), Some(entry.nar.len() as u64));
+            let error = response.bytes().await.unwrap_err();
+            assert!(error.is_decode() && !error.is_timeout(), "{error:?}");
+        }
+        Err(error) => {
+            let cause: &dyn std::error::Error = &error;
+            let incomplete = std::iter::successors(Some(cause), |e| e.source())
+                .filter_map(|e| e.downcast_ref::<hyper::Error>())
+                .any(hyper::Error::is_incomplete_message);
+            assert!(incomplete, "{error:?}");
+            if let Some(private) = private {
+                let path = format!("/{}", entry.nar_url);
+                assert!(
+                    private.seen().iter().any(|r| r.path == path),
+                    "missing upstream request for {path}"
+                );
+            }
+        }
+    }
+}
+
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-NAR-005"))]
 #[tokio::test]
 async fn altered_nar_bytes_never_complete() {
@@ -138,16 +167,14 @@ async fn altered_nar_bytes_never_complete() {
         let entry = Entry::new("victim", &original);
         s.private.add(&entry);
         s.private.set(&entry.nar_url, Reply::ok(served));
-        let (status, _, body) = fetch(&s.proxy, &route(&entry)).await;
-        assert_eq!(status, 200);
-        assert_eq!(body, Err(()), "an altered transfer must not complete");
+        assert_incomplete(&s.proxy, &entry, Some(&s.private)).await;
     }
     let (dir, url) = file_cache();
     let entry = Entry::new("file-victim", &original);
     entry.write_to(&dir);
     std::fs::write(dir.join(&entry.nar_url), b"tampered").unwrap();
     let proxy = Proxy::start(&config(&[("private", tier(&url, ""))])).await;
-    assert_eq!(fetch(&proxy, &route(&entry)).await.2, Err(()));
+    assert_incomplete(&proxy, &entry, None).await;
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-NAR-006"))]

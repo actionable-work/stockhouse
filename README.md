@@ -116,7 +116,8 @@ Add the flake to a NixOS configuration:
 ## Develop
 
 ```sh
-nix develop --command bloomery check   # specs, tests, compilation, static checks
+nix develop . --command bloomery check  # specs, builds, tests, policies and budgets
+nix develop . --command bloomery check timings  # build and evaluation costs
 nix flake check                        # including the NixOS VM tests
 nix fmt
 ```
