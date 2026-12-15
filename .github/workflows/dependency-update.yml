@@ -1,0 +1,61 @@
+# Weekly dependency update: runs `bloomery sync --update` and opens or refreshes
+# one pull request. The PR is opened with the org update app's token so the
+# repository's required checks run on it (PRs opened with GITHUB_TOKEN do not
+# trigger workflows). Merging still needs the `queue:ready` label.
+name: Dependency update
+on:
+  schedule:
+    # Bloomery updates on Sunday at 06:00 UTC; its dependents on Monday, after
+    # the Bloomery update has had a chance to merge.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+concurrency:
+  group: dependency-update
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  update:
+    name: bloomery sync --update
+    runs-on: [self-hosted, nixos]
+    timeout-minutes: 60
+    steps:
+      - name: App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.INFISICAL_DEPS_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFISICAL_DEPS_UPDATE_APP_PRIVATE_KEY }}
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: true
+      - name: Update
+        # Also updates tests/, a configured sub-flake.
+        run: nix develop . --command bloomery sync --update
+      - name: Open or update pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          BRANCH: deps/weekly-update
+          TITLE: "build(deps): update Nix inputs and Rust dependencies"
+        run: |
+          set -euo pipefail
+          if git diff --quiet && git diff --cached --quiet; then
+            echo "Nothing to update."
+            exit 0
+          fi
+          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add -A
+          git commit -m "$TITLE"
+          git push --force origin "$BRANCH"
+          if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            echo "Refreshed the open pull request."
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" \
+              --body "Automated weekly \`bloomery sync --update\`. Review the lock diff and CI, then add \`queue:ready\`."
+          fi
