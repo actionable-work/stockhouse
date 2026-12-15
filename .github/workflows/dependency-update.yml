@@ -34,6 +34,9 @@ jobs:
       - name: Update
         # Also updates tests/, a configured sub-flake.
         run: nix develop . --command bloomery sync --update
+      - name: Provide gh
+        # The self-hosted runner has git but not the GitHub CLI.
+        run: echo "$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#gh)/bin" >> "$GITHUB_PATH"
       - name: Open or update pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
