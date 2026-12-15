@@ -8,22 +8,24 @@ jobs:
   queue-readiness-reset:
     name: queue readiness reset
     runs-on: ubuntu-latest
-    if: ${{ github.event.sender.login != 'mergify[bot]' && contains(github.event.pull_request.labels.*.name, 'queue:ready') }}
+    if: ${{ github.event.sender.login != 'mergify[bot]' && (contains(github.event.pull_request.labels.*.name, 'queue:ready') || contains(github.event.pull_request.labels.*.name, 'maintainer:approved')) }}
     steps:
-      - name: Remove queue readiness label
+      - name: Remove queue readiness and maintainer approval labels
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          if response=$(gh api --include --method DELETE \
-            "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/queue%3Aready"); then
-            exit 0
-          fi
+          for label in queue%3Aready maintainer%3Aapproved; do
+            if response=$(gh api --include --method DELETE \
+              "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/$label"); then
+              continue
+            fi
 
-          # A retry or concurrent removal can leave the label already absent.
-          read -r protocol status _ <<< "$response"
-          if [[ "$protocol" == HTTP/* && "$status" == 404 ]]; then
-            exit 0
-          fi
-          exit 1
+            # An absent label, or a concurrent removal, answers 404.
+            read -r protocol status _ <<< "$response"
+            if [[ "$protocol" == HTTP/* && "$status" == 404 ]]; then
+              continue
+            fi
+            exit 1
+          done
