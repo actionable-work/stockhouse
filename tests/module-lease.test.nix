@@ -3,19 +3,7 @@
 args: let
   m = import ./lib/module.nix args;
   inherit (m) lib evaluate base hasFailure;
-  server = lib.recursiveUpdate base {
-    uploader = {
-      backend = "server";
-      backoffBase = 2;
-      backoffMax = 30;
-    };
-    lease.extraSlots = [
-      {
-        slot = 3;
-        path = "/nix/var/nix/profiles/per-user/root/profile";
-      }
-    ];
-  };
+  inherit (m.variants) server;
   config = evaluate m.default server;
   uploader = config.systemd.services.stockhouse-uploader.serviceConfig;
   leaseUnit = config.systemd.services.stockhouse-lease;
@@ -24,10 +12,7 @@ args: let
   dailyTimer = config.systemd.timers.stockhouse-lease-daily;
   switchTimer = config.systemd.timers.stockhouse-lease-switch;
   leaseFile = lib.last (lib.splitString " " lease.ExecStart);
-  leaseFor = protocol: let
-    withProtocol = evaluate m.default (lib.recursiveUpdate server {uploader.protocol = protocol;});
-  in
-    lib.last (lib.splitString " " withProtocol.systemd.services.stockhouse-lease.serviceConfig.ExecStart);
+  leaseFor = settings: lib.last (lib.splitString " " (evaluate m.default settings).systemd.services.stockhouse-lease.serviceConfig.ExecStart);
   hardened = unit:
     unit.ProtectSystem
     == "strict"
@@ -42,13 +27,7 @@ in
   assert hardened lease && hardened uploader;
   # Hardening leaves only the queue (and a nix-copy destination) writable.
   assert uploader.ReadWritePaths == ["-/var/lib/stockhouse/queue"];
-  assert (evaluate m.default (lib.recursiveUpdate base {
-    uploader = {
-      queueDir = "/srv/stockhouse/queue";
-      backend = "nix-copy";
-      nixCopyDestination = "file:///srv/cache";
-    };
-  })).systemd.services.stockhouse-uploader.serviceConfig.ReadWritePaths
+  assert (evaluate m.default m.variants.copy).systemd.services.stockhouse-uploader.serviceConfig.ReadWritePaths
   == ["-/srv/stockhouse/queue" "-/srv/cache"];
   assert lib.hasInfix "/bin/stockhouse lease --config /nix/store/" lease.ExecStart;
   # MODULE-021: boot, hourly and daily renewal, and a switch timer restarted by activation.
@@ -68,7 +47,7 @@ in
   # MODULE-023: lease options are validated.
   assert hasFailure (evaluate m.default (lib.recursiveUpdate base {lease.enable = true;})) "lease.enable";
   # The default follows the uploader, and an explicit lease without it fails.
-  assert !(evaluate m.default (lib.recursiveUpdate server {uploader.enable = false;})).services.stockhouse.lease.enable;
+  assert !(evaluate m.default m.variants.disabled).services.stockhouse.lease.enable;
   assert hasFailure (evaluate m.default (lib.recursiveUpdate server {
     uploader.enable = false;
     lease.enable = true;
@@ -107,8 +86,8 @@ in
         grep -q 'base_url = "https://cache.example.invalid/org/"' ${leaseFile}
         grep -q 'machine_id_file = "/var/lib/stockhouse/machine-id"' ${leaseFile}
         grep -qx 'protocol = "auto"' ${leaseFile}
-        grep -qx 'protocol = "v1"' ${leaseFor "v1"}
-        grep -qx 'protocol = "v2"' ${leaseFor "v2"}
+        grep -qx 'protocol = "v1"' ${leaseFor m.variants.leaseV1}
+        grep -qx 'protocol = "v2"' ${leaseFor m.variants.leaseV2}
         grep -q 'slot = 3' ${leaseFile}
         ! grep -q 'stockhouse-private' ${leaseFile}
       '';

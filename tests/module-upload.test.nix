@@ -3,40 +3,14 @@
 args: let
   m = import ./lib/module.nix args;
   inherit (m) lib evaluate base hasFailure;
-  server = lib.recursiveUpdate base {
-    uploader = {
-      backend = "server";
-      backoffBase = 2;
-      backoffMax = 30;
-    };
-    lease.extraSlots = [
-      {
-        slot = 3;
-        path = "/nix/var/nix/profiles/per-user/root/profile";
-      }
-    ];
-  };
+  inherit (m.variants) server;
   config = evaluate m.default server;
   uploader = config.systemd.services.stockhouse-uploader.serviceConfig;
   uploaderFile = lib.last (lib.splitString " " uploader.ExecStart);
   withPrivate = private: lib.recursiveUpdate server {proxy.private = private;};
   private = base.proxy.private;
   # With server sign-in the uploader uses the signed-in token instead.
-  signedIn = evaluate m.default (lib.recursiveUpdate server {
-    proxy.private.credentialFile = null;
-    auth = {
-      enable = true;
-      server = "https://example.invalid/";
-      endpoints = {
-        authorization = "https://example.invalid/oauth/authorize";
-        token = "https://example.invalid/oauth/token";
-        deviceAuthorization = "https://example.invalid/oauth/device";
-        revocation = "https://example.invalid/oauth/revoke";
-      };
-      clientId = "stockhouse-cli";
-      scopes = ["cache:read" "cache:write"];
-    };
-  });
+  signedIn = evaluate m.default m.variants.signedIn;
   signedInUnit = signedIn.systemd.services.stockhouse-uploader;
   signedInLease = signedIn.systemd.services.stockhouse-lease;
   unitCredential = signedIn.services.stockhouse.auth.unitCredential;
@@ -61,7 +35,7 @@ in
   })) "uploader.backend";
   assert hasFailure (evaluate m.default (withPrivate (private // {credentialFile = null;}))) "uploader.backend";
   assert hasFailure (evaluate m.default (withPrivate (private // {url = "http://cache.example.invalid/t/1/";}))) "uploader.backend";
-  assert m.failed (evaluate m.default (withPrivate (private // {url = "http://127.0.0.1:8486/t/1/";}))) == [];
+  assert m.failed (evaluate m.default m.variants.localUpload) == [];
   # MODULE-024: backoff options reach the uploader, and base must not exceed max.
   assert hasFailure (evaluate m.default (lib.recursiveUpdate base {
     uploader = {
@@ -73,7 +47,7 @@ in
   assert config.nix.settings.fallback;
   # MODULE-025: narinfo misses are cached briefly, and a configuration can override it.
   assert config.nix.settings.narinfo-cache-negative-ttl == 60;
-  assert (evaluate m.default (lib.recursiveUpdate server {proxy.narinfoCacheNegativeTtl = 5;})).nix.settings.narinfo-cache-negative-ttl == 5; {
+  assert (evaluate m.default m.variants.shortTtl).nix.settings.narinfo-cache-negative-ttl == 5; {
     module-upload = m.check "module-upload" {
       passthru.bloomery = [
         "CLIENT-INTEGRATION-MODULE-018"

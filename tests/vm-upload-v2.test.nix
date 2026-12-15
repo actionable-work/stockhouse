@@ -3,6 +3,7 @@ args:
 (import ./lib/vm.nix args).story "upload-v2" {
   backend = "server";
   fakeProtocol = "v2";
+  withUpgrade = true;
   passthru.bloomery = [
     "CLIENT-INTEGRATION-VM-030"
     "CLIENT-INTEGRATION-VM-031"

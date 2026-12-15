@@ -15,7 +15,7 @@ in
   # MODULE-006: the proxy is the only substituter and tier keys are trusted.
   assert config.nix.settings.substituters == ["http://127.0.0.1:8484"];
   assert lib.elem m.key config.nix.settings.trusted-public-keys;
-  assert (evaluate m.default (lib.recursiveUpdate base {proxy.address = "::1";})).nix.settings.substituters == ["http://[::1]:8484"];
+  assert (evaluate m.default m.variants.ipv6).nix.settings.substituters == ["http://[::1]:8484"];
   # MODULE-005: a non-loopback address fails evaluation.
   assert m.failed config == [];
   assert hasFailure (evaluate m.default (lib.recursiveUpdate base {proxy.address = "0.0.0.0";})) "loopback"; {

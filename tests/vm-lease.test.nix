@@ -4,6 +4,34 @@ args:
 (import ./lib/vm.nix args).story "lease" {
   backend = "server";
   fakeProtocol = "v1";
+  # Keep real boot and activation triggers. The module test checks production
+  # intervals, so shorten only the delays in this three-boot VM.
+  extraModules = [
+    ({
+      lib,
+      pkgs,
+      ...
+    }: {
+      # On a slow boot the timer may already be due. Wait for the listener,
+      # even when the fixture is deliberately returning outage responses.
+      systemd.services.stockhouse-lease.after = ["stockhouse-vm-fake.service"];
+      systemd.services.stockhouse-vm-fake.postStart = ''
+        for _ in {1..30}; do
+          if ${pkgs.iproute2}/bin/ss -Hltn 'sport = :8486' | grep -q LISTEN; then
+            exit 0
+          fi
+          sleep 1
+        done
+        exit 1
+      '';
+      systemd.timers.stockhouse-lease.timerConfig = {
+        OnBootSec = lib.mkForce "15s";
+        AccuracySec = "1s";
+      };
+      systemd.timers.stockhouse-lease-switch.timerConfig.OnActiveSec = lib.mkForce "10s";
+    })
+  ];
+  withUpgrade = true;
   passthru.bloomery = [
     "CLIENT-INTEGRATION-VM-025"
     "CLIENT-INTEGRATION-VM-026"

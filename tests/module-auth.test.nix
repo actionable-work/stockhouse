@@ -5,26 +5,9 @@ args: let
   m = import ./lib/module.nix args;
   inherit (m) lib evaluate hasFailure failed;
   inherit (args) pkgs;
-  authBase = lib.recursiveUpdate m.base {
-    proxy.private = {
-      url = "https://cache.example.invalid/t/1/";
-      credentialFile = null;
-    };
-    auth = {
-      enable = true;
-      server = "https://example.invalid/";
-      endpoints = {
-        authorization = "https://example.invalid/oauth/authorize";
-        token = "https://example.invalid/oauth/token";
-        deviceAuthorization = "https://example.invalid/oauth/device";
-        revocation = "https://example.invalid/oauth/revoke";
-      };
-      clientId = "stockhouse-cli";
-      scopes = ["cache:read" "cache:write"];
-    };
-  };
+  inherit (m.variants) authBase;
   sealed = evaluate m.default authBase;
-  file = evaluate m.default (lib.recursiveUpdate authBase {auth.store.mode = "file";});
+  file = evaluate m.default m.variants.file;
   proxyOf = cfg: cfg.systemd.services.stockhouse-proxy.serviceConfig;
   proxy = proxyOf sealed;
   withAuth = extra: evaluate m.default (lib.recursiveUpdate authBase extra);
@@ -54,12 +37,7 @@ in
   assert hasFailure (withAuth {auth.server = "http://example.invalid/";}) "loopback IP literal";
   assert hasFailure (withAuth {auth.endpoints.token = "http://localhost/oauth/token";}) "loopback IP literal";
   assert hasFailure (withAuth {auth.endpoints.token = "http://127.0.0.1.example.invalid/t";}) "loopback IP literal";
-  assert failed (withAuth {
-    auth.server = "http://[::1]:8486/";
-    auth.endpoints = lib.genAttrs ["authorization" "token" "deviceAuthorization" "revocation"] (n: "http://[::1]:8486/${n}");
-    proxy.private.url = "http://127.0.0.1:8486/t/1/";
-  })
-  == [];
+  assert failed (evaluate m.default m.variants.localAuth) == [];
   assert hasFailure (withAuth {auth.store.keyCredentialFile = "/nix/store/abc-key";}) "keyCredentialFile";
   assert hasFailure (withAuth {auth.store.directory = "auth";}) "store.directory"; {
     module-auth = m.check "module-auth" {
