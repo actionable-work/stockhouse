@@ -1,41 +1,50 @@
-# actionable-work/stockhouse required check: bloomery check
 merge_protections:
   - name: Enforce conventional commit
-    if: true
+    if: []
     success_conditions:
-      - 'title ~= ^(fix|feat|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\(.+\))?!?:'
+      - 'title ~= ^(fix|feat|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\([^)]+\))?!?:'
   - name: No running checks
     if:
       - queue-position = -1
       - '-head ~= ^mergify/merge-queue/'
     success_conditions:
-      - not:
-          and:
-            - 'check-pending ~= ^(?!@mergify/Mergify Merge Protections$).+'
+      - or:
+          - '#check-pending = 0'
+          - and:
+              - '#check-pending = 1'
+              - check-pending = @mergify/Mergify Merge Protections
   - name: CI Success
-    if: true
+    if: []
     success_conditions:
       - check-success = bloomery check
   - name: Resolve all review threads
-    if: true
+    if: []
     success_conditions:
       - '#review-threads-unresolved = 0'
   - name: Ready label
-    if: true
+    if: []
     success_conditions:
       - 'label = queue:ready'
   - name: Same-repository head
-    if: true
+    if: []
     success_conditions:
       - head-repo-full-name = actionable-work/stockhouse
-  - name: Workflows and Mergify configuration unchanged
-    if: true
+  - name: Gate configuration unchanged
+    if: []
     success_conditions:
-      - '-files ~= ^(\.github/workflows/|\.github/mergify\.ya?ml$|\.mergify\.ya?ml$|\.mergify/)'
-  - name: Readiness reset did not fail
-    if: true
+      - '-files ~= ^\.github/'
+      - '-files ~= ^\.mergify(\.yml$|/)'
+  - name: Readiness reset succeeded
+    if: []
     success_conditions:
-      - '-check-failure = queue ready reset'
+      - or:
+          - check-success = @github-actions/queue readiness reset
+          - check-neutral = @github-actions/queue readiness reset
+          - check-skipped = @github-actions/queue readiness reset
+  - name: No conflicts
+    if: []
+    success_conditions:
+      - -conflict
   - name: Require code review
     if:
       - author != tghanken
@@ -46,53 +55,29 @@ merge_protections_settings:
   reporting_method: check-runs
   auto_merge_conditions: true
 merge_queue:
-  dequeued_label: dequeued
-  max_parallel_checks: 5
   mode: serial
+  max_parallel_checks: 5
   queued_label: queued
+  dequeued_label: dequeued
   reset_on_external_merge: always
   skip_intermediate_results: false
   status_comments: all
+  queue_controls_comment: false
 queue_rules:
   - name: main
-    update_method: merge
-    branch_protection_injection_mode: queue
-    merge_method: squash
-    # batch_size > 1 and max_parallel_checks > 1 keep checks on Mergify's
-    # batch branches so the queue never pushes to PR branches.
-    # Revisit queue-ready-reset.yml before lowering both to 1.
-    batch_size: 10
     queue_conditions:
       - base = main
+    merge_method: squash
+    update_method: merge
+    branch_protection_injection_mode: queue
+    # While batch_size or max_parallel_checks exceeds 1, the queue checks
+    # on batch branches and never pushes to PR branches. Revisit
+    # queue-ready-reset.yml before lowering both to 1.
+    batch_size: 10
 priority_rules:
-  - name: prioritize revert
-    priority: high
+  - name: Reverts
     conditions:
-      - 'title ~= ^revert(?:\(.+\))?!?:'
       - base = main
+      - 'title ~= ^revert(?:\([^)]+\))?!?:'
+    priority: high
     allow_checks_interruption: false
-pull_request_rules:
-  - name: Label conflicting pull requests
-    conditions:
-      - conflict
-      - '-closed'
-    actions:
-      label:
-        toggle:
-          - conflict
-  - name: Drop readiness on conflict
-    conditions:
-      - conflict
-      - '-closed'
-      - 'label = queue:ready'
-    actions:
-      label:
-        remove:
-          - 'queue:ready'
-  - name: Add a queue label when PR is queued
-    conditions:
-      - queue-position > 0
-    actions:
-      label:
-        toggle:
-          - merge-queued
