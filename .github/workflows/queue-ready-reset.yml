@@ -1,28 +1,29 @@
 name: Reset queue readiness
 on:
   pull_request:
-    types: [synchronize]
+    types: [opened, reopened, synchronize]
 permissions:
   pull-requests: write
 jobs:
-  reset:
-    name: queue ready reset
-    if: github.event.sender.login != 'mergify[bot]' && contains(github.event.pull_request.labels.*.name, 'queue:ready')
+  queue-readiness-reset:
+    name: queue readiness reset
     runs-on: ubuntu-latest
+    if: ${{ github.event.sender.login != 'mergify[bot]' && contains(github.event.pull_request.labels.*.name, 'queue:ready') }}
     steps:
-      - name: Remove the queue readiness label
+      - name: Remove queue readiness label
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          if response=$(gh api --include --method DELETE "repos/$GH_REPOSITORY/issues/$PR_NUMBER/labels/queue%3Aready"); then
+          if response=$(gh api --include --method DELETE \
+            "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/queue%3Aready"); then
             exit 0
           fi
-          status_line=$(head -n 1 <<< "$response")
-          if [[ $status_line =~ ^HTTP/[0-9.]+[[:space:]]404([[:space:]]|$) ]]; then
-            echo "queue:ready is already absent."
+
+          # A retry or concurrent removal can leave the label already absent.
+          read -r protocol status _ <<< "$response"
+          if [[ "$protocol" == HTTP/* && "$status" == 404 ]]; then
             exit 0
           fi
           exit 1
