@@ -1,13 +1,13 @@
-# P2.09 client server sign-in, upload and leases
+# Client sign-in, uploads and leases
 
 Slice record for the second Stockhouse client slice. It finishes the items
-the [groundwork](P2_09_CLIENT_GROUNDWORK.md) deferred: server sign-in,
+the [groundwork](CLIENT_GROUNDWORK.md) deferred: server sign-in,
 protected token storage, the real credential exchange in the proxy, and
 authenticated server upload with lease renewal. The specifications live in
 [`.bloomery/specs/CLIENT/`](../.bloomery/specs/CLIENT/README.md). Every
 behavior below is an EARS requirement there and is traced to a test. The
-detailed plans are [`plans/P2_09_AUTH.md`](plans/P2_09_AUTH.md) and
-[`plans/P2_09_UPLOAD.md`](plans/P2_09_UPLOAD.md).
+detailed plans are [`plans/AUTH.md`](plans/AUTH.md) and
+[`plans/UPLOAD.md`](plans/UPLOAD.md).
 
 ## Implemented behavior
 

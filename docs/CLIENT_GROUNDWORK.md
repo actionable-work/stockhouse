@@ -1,7 +1,7 @@
-# P2.09 client groundwork
+# Client groundwork
 
-Slice record for the first Stockhouse client slice: the parts of the P2.09
-Linux client that do not need server authentication. The specifications live
+This record covers the parts of the Stockhouse Linux client that do not
+need server authentication. The specifications live
 in [`.bloomery/specs/CLIENT/`](../.bloomery/specs/CLIENT/README.md); every
 behavior below is an EARS requirement there and is traced to a test.
 
@@ -71,19 +71,19 @@ The flake exposes `x86_64-linux` only.
 
 ## Deferred items
 
-These depend on P2.06 (grants) and P2.08 (authenticated cache HTTP):
+The following items depend on server support.
 
 | Item | Depends on |
 | --- | --- |
-| Browser/loopback PKCE and device login, logout, refresh-family rotation and refresh races through the real proxy | P2.06 |
-| Protected token storage written by login (beyond systemd credentials and owner-only files) | P2.06 |
-| Authenticated server narinfo/NAR fetch, the real credential exchange replacing the static bearer, server current-status outages and denied private paths against a real server | P2.06, P2.08 |
-| Authenticated server upload behind `Uploader`: upload sessions, `UploadId` as the server idempotency key, quota exhaustion and uncertain-reply reconciliation with the server | P2.07, P2.08 |
-| "Freshly installed machine authenticates, uploads and substitutes a closure" end to end | P2.06, P2.08 |
+| Browser/loopback PKCE and device login, logout, refresh-family rotation and refresh races through the real proxy | Authorization grants |
+| Protected token storage written by login (beyond systemd credentials and owner-only files) | Authorization grants |
+| Authenticated server narinfo/NAR fetch, the real credential exchange replacing the static bearer, server current-status outages and denied private paths against a real server | Authorization grants, authenticated cache HTTP |
+| Authenticated server upload behind `Uploader`: upload sessions, `UploadId` as the server idempotency key, quota exhaustion and uncertain-reply reconciliation with the server | Upload sessions, authenticated cache HTTP |
+| "Freshly installed machine authenticates, uploads and substitutes a closure" end to end | Authorization grants, authenticated cache HTTP |
 
 Other deferrals:
 
-- Server NixOS module integration (private server modules, P2.11).
+- Server NixOS module integration.
 - Agent or keyring credential sources.
 - A bound on concurrent proxy connections.
 - Decompressing in the proxy to verify `NarHash` itself.
@@ -92,8 +92,8 @@ Other deferrals:
 
 ## Follow-ups
 
-- **Reconcile `stockhouse-proto` with the private P2.08a server types** once
-  P2.08a lands. Compare narinfo field rules, fingerprint, signature policy
+- **Reconcile `stockhouse-proto` with the server types** once
+  available. Compare narinfo field rules, fingerprint, signature policy
   and error classification. Change the public crate only through its specs.
   Do not import server types.
 - **Watch `nix path-info --json`**: Nix 2.34 warns that `--json` without

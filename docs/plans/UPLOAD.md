@@ -1,8 +1,7 @@
-# P2.09 W2 plan: authenticated server upload and lease renewal
+# Authenticated server upload and lease renewal
 
-Detailed plan for workstream W2 `upload` of the P2.09 client slice (root
-`PLAN.md`, "Upload and lease protocol v1"). It implements the protocol table
-and outcome mapping there exactly. The normative behavior is in the specs:
+The upload workstream (W2) implements the protocol v1 request and reply
+mappings for uploads and lease renewal. The normative behavior is in the specs:
 
 - [`CLIENT/PROTO` design](../../.bloomery/specs/CLIENT/PROTO/design/proto.md#upload-and-lease-protocol-v1),
   `requirements/UPLOAD.toml`, `LEASE.toml`, `HASH.toml` (HASH-005).
@@ -30,7 +29,7 @@ Commit subject: `feat: add authenticated server upload and lease renewal`.
 | O8 | Proxy upstream client: add `.no_proxy()` at `libs/proxy/src/upstream.rs` (`Client::builder()`, one line; W1's area only for credentials, flagged for linearization) | `libs/proxy/src/upstream.rs` |
 | O9 | Docs and generated files: CLIENT README deferral row (done in design), `AGENTS.md` layout row for `libs/upload`, `bloomery sync`, code-health rewrite | `AGENTS.md`, `Cargo.toml`, `Cargo.lock`, `bloomery.lock`, `.bloomery/code-health-summary.json` |
 
-The slice record `docs/P2_09_CLIENT_SERVER.md` is written at linearization,
+The slice record `docs/CLIENT_SERVER.md` is written at linearization,
 not by this workstream.
 
 ## Crates and budgets
@@ -252,7 +251,7 @@ use the same version matrix.
 2. `nix develop . --command bloomery sync` after adding the crate and the
    `getrandom` workspace entry; commit the regenerated `Cargo.lock` and
    `bloomery.lock`.
-3. `CARGO_TARGET_DIR=$HOME/.cache/stockhouse-p2-09-upload-target nix develop . --command bloomery check`
+3. `CARGO_TARGET_DIR=$HOME/.cache/cargo-target/stockhouse nix develop . --command bloomery check`
    until green; commit the rewritten `.bloomery/code-health-summary.json`
    (every crate at least 80, no regression over 2 points).
 4. `nix flake check` (module evaluation and the seven VM stories on Nix
@@ -341,8 +340,8 @@ Settled by the design review are marked "(ruled)".
     hours of either. Kept unchanged; to be logged as a follow-up in the
     slice record.
 21. **Defaults:** the backend stays `deferred`; `lease.enable` defaults to
-    `backend == "server"`. The `deferred` message keeps naming P2.08
-    (BACKEND-001 unchanged). New `uploader.backoffBase`/`backoffMax` options
+    `backend == "server"`. The `deferred` message reports that no upload
+    backend is configured (BACKEND-001). New `uploader.backoffBase`/`backoffMax` options
     default to today's fixed values.
 22. **Shared hardening:** the uploader unit gains the same hardening set as
     the lease unit (`ProtectSystem = strict`, `ProtectHome`, `PrivateTmp`,

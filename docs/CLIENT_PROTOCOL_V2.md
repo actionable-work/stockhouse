@@ -1,4 +1,4 @@
-# P2.11k1 Stockhouse protocol v2
+# Stockhouse protocol v2
 
 The Stockhouse uploader and lease client default to `auto`. They probe the
 private tier and use the highest version both sides offer. An uploader
@@ -21,8 +21,7 @@ The NixOS options are `services.stockhouse.uploader.protocol` (`auto`,
 `v1` or `v2`) and `services.stockhouse.uploader.maxInflightNars` (1–16).
 The protocol selection applies to both uploading and lease renewal.
 
-The [server handoff](PROTOCOL_V2_SERVER.md) defines the counterpart for
-P2.11k2. The client checks use Stockhouse's loopback fake servers as their
+The [server handoff](PROTOCOL_V2_SERVER.md) defines the server requirements. The client checks use Stockhouse's loopback fake servers as their
 interoperability target. Production server qualification is part of the
 server follow-up.
 
