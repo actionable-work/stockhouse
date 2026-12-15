@@ -7,7 +7,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "an auth configuration with version 1, a valid server origin, endpoints on that origin, a client ID, scopes, a private tier and a store is parsed"
+trigger = "an auth configuration with version 1, a valid server origin, endpoints on that origin, a client ID, scopes, a private tier, a store and no disallowed test override is parsed"
 system = "auth configuration parser"
 action = "return the server, the four endpoint URLs, client ID, scopes, private tier, request timeout (default 30 s) and store mode, directory and key credential name"
 

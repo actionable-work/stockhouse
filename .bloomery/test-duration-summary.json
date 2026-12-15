@@ -216,6 +216,7 @@
     "nix:x86_64-linux:stockhouse:test",
     "nix:x86_64-linux:stockhouse:unused-dependencies",
     "nix:x86_64-linux:tests:module-auth",
+    "nix:x86_64-linux:tests:module-auth-invalidation",
     "nix:x86_64-linux:tests:module-auth-wrapper",
     "nix:x86_64-linux:tests:module-ingest",
     "nix:x86_64-linux:tests:module-lease",

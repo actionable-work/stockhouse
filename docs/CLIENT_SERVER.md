@@ -24,6 +24,15 @@ detailed plans are [`plans/AUTH.md`](plans/AUTH.md) and
 | CLI | `stockhouse-cli` | `login [--device]`, `logout`, `refresh` and `status --config` through `--config <auth.toml>`, and `lease --config`. Endpoint, credential-source and audience errors exit 2 before the queue is touched |
 | NixOS | `nix/module.nix` | `services.stockhouse.auth` with the `stockhouse-auth` wrapper and key oneshot. `uploader.backend = "server"` on the private tier with the signed-in credential (`auth.unitCredential`) or a `LoadCredential` file. Shared hardening with explicit writable paths. `fallback = true` with `configureNix`, so a proxy 503 or 502 builds locally instead of failing the build. `stockhouse-lease.service` started by the boot/hourly timer, the separate persistent daily timer and the activation-restarted switch timer, never part of boot or activation, with exit 75 as success. `proxy.narinfoCacheNegativeTtl` (60 s) |
 
+## Test-only refresh override
+
+[Automatic rejection tests](plans/REFRESH_TEST_OVERRIDE.md) can enable
+`services.stockhouse.auth.testOnlyBypassInvalidationGuard` or set
+`test_only_bypass_invalidation_guard = true` in sign-in TOML. Both origins
+must use loopback IPs or reserved test names. Each enabled credential
+warns once. The default keeps both 60 s limits. The override leaves expiry,
+transient backoff and the one-retry cap unchanged.
+
 ## Validation
 
 - `nix develop . --command bloomery check`:

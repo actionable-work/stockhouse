@@ -28,6 +28,7 @@
         "module-proxy"
         "module-ingest"
         "module-auth"
+        "module-auth-invalidation"
         "module-auth-wrapper"
         "module-upload"
         "module-upload-protocol"

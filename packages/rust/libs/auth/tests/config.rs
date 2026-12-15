@@ -265,3 +265,90 @@ fn request_timeouts_are_bounded() {
     let ok = BASE.replace("version = 1", "version = 1\nrequest_timeout_secs = 300");
     assert_eq!(AuthConfig::parse(&ok).unwrap().timeout.as_secs(), 300);
 }
+
+fn override_configs(host: &str) -> [String; 2] {
+    let text = format!("test_only_bypass_invalidation_guard = true\n{BASE}");
+    [
+        text.replace("https://example.invalid/", &format!("https://{host}/")),
+        text.replace("cache.example.invalid", host),
+    ]
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-018"))]
+#[test]
+fn override_accepts_each_test_host_on_either_origin() {
+    for host in [
+        "127.0.0.1",
+        "127.8.9.10",
+        "[::1]",
+        "test",
+        "invalid",
+        "TeSt.",
+        "INVALID.",
+        "example.test",
+        "cache.example.invalid",
+        "cache.Example.TeSt.",
+        "Example.InVaLiD.",
+    ] {
+        for text in override_configs(host) {
+            let enabled = AuthConfig::parse(&text).unwrap();
+            let disabled = AuthConfig::parse(&text.replace("= true", "= false")).unwrap();
+            assert_ne!(enabled, disabled, "{host}");
+        }
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-REFRESH-019"))]
+#[test]
+fn override_refuses_either_unsafe_origin() {
+    let error = AuthConfigError::UnsafeTestInvalidationOverride;
+    assert_eq!(
+        error.to_string(),
+        "sign-in configuration test_only_bypass_invalidation_guard requires loopback IPs or test, .test, invalid or .invalid hosts for server and private_tier"
+    );
+    for host in [
+        "localhost",
+        "x.invalid.example.com",
+        "x.test.example.com",
+        "nottest",
+        "notinvalid",
+        "test..",
+        ".invalid",
+        "x..test",
+        "192.0.2.1",
+        "[2001:db8::1]",
+        "[::ffff:127.0.0.1]",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.0.1",
+        "[fd00::1]",
+    ] {
+        for text in override_configs(host) {
+            assert_eq!(AuthConfig::parse(&text), Err(error), "{host}");
+            assert!(AuthConfig::parse(&text.replace("= true", "= false")).is_ok());
+        }
+    }
+}
+
+#[test]
+fn override_preserves_normal_validation_errors() {
+    let [server, tier] = override_configs("example.test");
+    assert_eq!(
+        AuthConfig::parse(&server.replace("= true", "= 1")),
+        Err(AuthConfigError::Parse)
+    );
+    assert_eq!(
+        AuthConfig::parse(&server.replace("https://example.test", "http://example.test")),
+        Err(AuthConfigError::InvalidServer)
+    );
+    assert_eq!(
+        AuthConfig::parse(&tier.replace("https://example.test", "http://example.test")),
+        Err(AuthConfigError::InvalidPrivateTier)
+    );
+    assert_eq!(
+        AuthConfig::parse(
+            &server.replace("example.test/oauth/token", "example.invalid/oauth/token")
+        ),
+        Err(AuthConfigError::ForeignEndpoint { endpoint: "token" })
+    );
+}

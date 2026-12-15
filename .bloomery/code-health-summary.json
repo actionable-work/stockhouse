@@ -30,10 +30,10 @@
     {
       "manifest_path": "packages/rust/libs/auth/Cargo.toml",
       "name": "stockhouse-auth",
-      "overall_score": 99.97,
-      "sloc": 951,
+      "overall_score": 99.87,
+      "sloc": 988,
       "subscores": {
-        "complexity": 0.03,
+        "complexity": 0.13,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
@@ -314,7 +314,7 @@
       }
     }
   ],
-  "input_digest": "972d5dab9099f0c65aa266b290893f4cf3f49f1592a052db71869b6b15c0cc17",
+  "input_digest": "5e569bd827a40bdd3ba1832db6a2540dfb8999e506d99c981cdc830bb5c3a115",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -339,10 +339,10 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 24,
-    "overall_score": 99.66,
-    "sloc": 17120,
+    "overall_score": 99.65,
+    "sloc": 17157,
     "subscores": {
-      "complexity": 0.18,
+      "complexity": 0.19,
       "crateSize": 0.07,
       "duplication": 0.0,
       "nesting": 0.0,

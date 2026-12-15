@@ -78,6 +78,7 @@
   authConfig = toml.generate "stockhouse-auth.toml" {
     version = 1;
     server = auth.server;
+    test_only_bypass_invalidation_guard = auth.testOnlyBypassInvalidationGuard;
     client_id = auth.clientId;
     scopes = auth.scopes;
     private_tier = privateUrl;
@@ -275,6 +276,15 @@ in {
     server = mkOption {
       type = types.str;
       description = "Server origin, for example `https://example.invalid/`.";
+    };
+    testOnlyBypassInvalidationGuard = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Test only. Allow immediate automatic refresh after a 401.
+        Both server and private tier must use loopback IPs or reserved
+        test or invalid names. The sign-in parser enforces this restriction.
+      '';
     };
     endpoints = lib.genAttrs ["authorization" "token" "deviceAuthorization" "revocation"] (name:
       mkOption {

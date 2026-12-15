@@ -40,6 +40,8 @@ pub enum AuthConfigError {
     InvalidTimeout,
     /// The store location or mode is invalid.
     InvalidStore,
+    /// The test bypass was requested outside the permitted test hosts.
+    UnsafeTestInvalidationOverride,
 }
 
 impl fmt::Display for AuthConfigError {
@@ -56,6 +58,9 @@ impl fmt::Display for AuthConfigError {
             Self::InvalidClientId => "has an invalid client ID",
             Self::InvalidScope => "has invalid scopes",
             Self::InvalidTimeout => "has a request timeout outside 1-300 s",
+            Self::UnsafeTestInvalidationOverride => {
+                "test_only_bypass_invalidation_guard requires loopback IPs or test, .test, invalid or .invalid hosts for server and private_tier"
+            }
             Self::InvalidStore => "has an invalid token store",
         };
         write!(f, "sign-in configuration {what}")
@@ -108,12 +113,15 @@ pub struct AuthConfig {
     pub store_directory: PathBuf,
     /// The token store mode.
     pub store_kind: StoreKind,
+    pub(crate) test_only_bypass_invalidation_guard: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
     version: u32,
+    #[serde(default)]
+    test_only_bypass_invalidation_guard: bool,
     server: String,
     client_id: String,
     scopes: Vec<String>,
@@ -162,7 +170,8 @@ impl AuthConfig {
         }
         let server = server(&raw.server)?;
         let endpoints = endpoints(&server, &raw.endpoints)?;
-        Ok(Self {
+        let config = Self {
+            test_only_bypass_invalidation_guard: raw.test_only_bypass_invalidation_guard,
             endpoints,
             server,
             client_id: client_id(raw.client_id)?,
@@ -171,7 +180,13 @@ impl AuthConfig {
             timeout: timeout(raw.request_timeout_secs)?,
             store_kind: store_kind(&raw.store)?,
             store_directory: store_directory(raw.store.directory)?,
-        })
+        };
+        if config.test_only_bypass_invalidation_guard
+            && !(test_host(&config.server) && test_host(&config.private_tier))
+        {
+            return Err(AuthConfigError::UnsafeTestInvalidationOverride);
+        }
+        Ok(config)
     }
 
     /// The store binding for this configuration.
@@ -205,16 +220,31 @@ impl AuthConfig {
     }
 }
 
-/// Whether a URL is `https://`, or `http://` to a loopback IP literal, with
-/// no userinfo or fragment.
-pub fn secure_url(url: &Url) -> bool {
-    let host = url.host_str().unwrap_or_default();
-    let loopback = host
+fn loopback(url: &Url) -> bool {
+    url.host_str()
+        .unwrap_or_default()
         .trim_start_matches('[')
         .trim_end_matches(']')
         .parse::<std::net::IpAddr>()
-        .is_ok_and(|ip| ip.is_loopback());
-    let scheme_ok = url.scheme() == "https" || (url.scheme() == "http" && loopback);
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn test_host(url: &Url) -> bool {
+    if loopback(url) {
+        return true;
+    }
+    let host = url.host_str().unwrap_or_default();
+    let name = host.strip_suffix('.').unwrap_or(host);
+    let mut labels = name.rsplit('.');
+    let suffix = labels.next().unwrap_or_default();
+    (suffix.eq_ignore_ascii_case("test") || suffix.eq_ignore_ascii_case("invalid"))
+        && labels.all(|label| !label.is_empty())
+}
+
+/// Whether a URL is `https://`, or `http://` to a loopback IP literal, with
+/// no userinfo or fragment.
+pub fn secure_url(url: &Url) -> bool {
+    let scheme_ok = url.scheme() == "https" || (url.scheme() == "http" && loopback(url));
     scheme_ok
         && url.host().is_some()
         && url.username().is_empty()
