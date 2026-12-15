@@ -41,7 +41,7 @@ Supported systems are recorded in
 | Pipelining protocol v2 groups (one group's transfers overlapping the next group's declares) | later client slice |
 | A crash loop of the uploader (killed mid-group) consumes no attempt, so a record that crashes it can retry indefinitely; and a server answering 413 to requests within the v2 limits keeps records retrying until `max_attempts` | later client slice |
 | A persistent 401 (or quota exhaustion) consumes upload attempts, so a record can fail permanently after about `maxAttempts × backoffMax`; it could defer instead | later client slice |
-| Server NixOS module integration | private server modules (P2.11) |
+| Server NixOS module integration | private server modules |
 | Agent or keyring credential sources beyond systemd credentials and owner-only files | later client slice |
-| Reconciling `stockhouse-proto` with the private P2.08a server types | follow-up after P2.08a |
+| Reconciling `stockhouse-proto` with the server types | follow-up when server types are available |
 | Any crates.io or other release | separate authorization |

@@ -6,9 +6,9 @@ Stockhouse is the open-source Linux cache client for Hammerworks: public
 protocol types, a loopback substitution proxy, server sign-in, durable
 post-build ingestion with authenticated server upload and lease renewal,
 credential sources and a NixOS module. The repository is public. Licensed
-`MIT OR Apache-2.0`. See `docs/P2_11K1_CLIENT_PROTOCOL_V2.md` for
+`MIT OR Apache-2.0`. See `docs/CLIENT_PROTOCOL_V2.md` for
 protocol v2 uploads and lease renewal, `docs/PROTOCOL_V3_SERVER.md` for
-protocol v3 interoperability, and `docs/P2_09_CLIENT_SERVER.md`
+protocol v3 interoperability, and `docs/CLIENT_SERVER.md`
 for sign-in.
 
 ## Public/private boundary
@@ -18,7 +18,7 @@ This repository is public from its first commit, and the server is private.
 - Depend only on public facts: the Nix binary-cache protocol, public crates
   and this repository's own specs. Never depend on, vendor or copy code, specs,
   identifiers, hostnames, bucket names, account names, keys or policy from the
-  private Hammerworks Platform repository.
+  private server.
 - Use reserved example names (`example.invalid`, `cache.example.invalid`)
   in docs and fixtures, never real internal hosts.
 - Where client and server must agree (for example `stockhouse-proto` and the
@@ -95,8 +95,9 @@ Use the Nix shell from `flake.nix`. Run Bloomery natively, never through
 - After dependency or crate-layout changes, run
   `nix develop . --command bloomery sync`. `Cargo.lock` and `bloomery.lock`
   are generated. Never hand-edit them. Sync refreshes the crates.io yank
-  snapshot. Rust updates have a seven-day cooldown.
-- Before committing, also run `nix flake check`, which includes the VM tests.
+  snapshot. See `sync.cooldownDays` in `.bloomery/config.toml` for the Rust
+  update cooldown.
+- `bloomery check` builds every flake check, including the VM tests.
 - Do not substitute `cargo test`, `cargo check` or `cargo clippy` for
   validation unless explicitly asked.
 - Inspect changes with `jj status` and `jj diff -s`.
@@ -137,6 +138,13 @@ Use the Nix shell from `flake.nix`. Run Bloomery natively, never through
 4. Records: update the slice record in `docs/`.
 5. Cleanup: remove `PLAN.md`.
 
-Use Conventional Commit subjects. Push feature branches and open pull
-requests to `main`; never push to `main` directly. Pull requests describe the
-purpose, the affected specs and the validation performed.
+Use Conventional Commits. Push a feature branch and open a pull request
+to `main`. Nobody pushes directly to `main`. Describe the purpose, affected
+specs and validation in the pull request.
+
+Merge only through the Mergify queue after review and green CI. Apply
+`queue:ready` when the pull request is ready to merge. Only dependency bot
+pull requests from `deps/weekly-update` that change exclusively `Cargo.lock`,
+`bloomery.lock` or `flake.lock` files queue automatically without review or
+`queue:ready`. Changes under `.github/` or to the Mergify configuration also
+require `maintainer:approved`. Only a maintainer may add that label.

@@ -1,6 +1,6 @@
-# P2.09 W1 `auth`: detailed plan
+# Server sign-in and credential management
 
-Workstream W1 of the P2.09 client-server slice (root `PLAN.md`): server
+The authentication workstream (W1) covers server
 sign-in, the sealed token store, refreshing credentials, the proxy's 401
 handling, the CLI commands, the module options and the VM stories. Commit
 subject: `feat: add server sign-in, sealed token storage and refreshing credentials`.
@@ -437,7 +437,7 @@ Independent implementation review before the workstream closes.
   concurrent `stockhouse-auth refresh` processes. Once W2's server backend is
   in the stack, the uploader can be added as a further concurrent consumer in
   that story at linearization.
-- The slice record (`docs/P2_09_CLIENT_SERVER.md`) should carry the non-claims:
+- The slice record (`docs/CLIENT_SERVER.md`) should carry the non-claims:
   per-machine sign-in only; a compromised proxy shares the uploader's UID; a
   lost refresh reply or a resent refresh token may sign the machine out;
   qualification is against this repository's fake server only.

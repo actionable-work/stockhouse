@@ -1,7 +1,9 @@
 # Weekly dependency update: runs `bloomery sync --update` and opens or refreshes
 # one pull request. The PR is opened with the org update app's token so the
 # repository's required checks run on it (PRs opened with GITHUB_TOKEN do not
-# trigger workflows). Merging still needs the `queue:ready` label.
+# trigger workflows). Mergify automatically queues bot PRs from
+# deps/weekly-update that change only Cargo.lock, bloomery.lock or flake.lock
+# files. Any other change requires normal review and `queue:ready`.
 name: Dependency update
 on:
   schedule:
@@ -24,8 +26,8 @@ jobs:
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ secrets.INFISICAL_DEPS_UPDATE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.INFISICAL_DEPS_UPDATE_APP_PRIVATE_KEY }}
+          client-id: ${{ secrets.DEPS_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPS_UPDATE_APP_PRIVATE_KEY }}
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -60,5 +62,5 @@ jobs:
             echo "Refreshed the open pull request."
           else
             gh pr create --base main --head "$BRANCH" --title "$TITLE" \
-              --body "Automated weekly \`bloomery sync --update\`. Review the lock diff and CI, then add \`queue:ready\`."
+              --body "Automated weekly \`bloomery sync --update\`. Mergify automatically queues bot PRs from \`$BRANCH\` that change only Cargo.lock, bloomery.lock or flake.lock files. Any other change requires normal review and \`queue:ready\`."
           fi
