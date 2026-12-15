@@ -161,9 +161,9 @@ manual = false
 design = "design/integration.md"
 [requirements.ears]
 type = "event"
-trigger = "the access token expires while the proxy serves concurrent lookups and several sign-in processes refresh concurrently"
+trigger = "the VM clock advances into the proactive refresh window for one private lookup, then past the original expiry for another and past the current expiry for each of two rounds racing four refresh commands with four private lookups"
 system = "installed client"
-action = "keep serving private-tier hits, rotate the refresh token, and never send a rotated refresh token to the fake server again"
+action = "refresh proactively, return 200 for every lookup, complete all refresh commands, rotate the refresh token in each round without reuse or overlapping refreshes and remain signed in"
 
 [[requirements]]
 id = "CLIENT-INTEGRATION-VM-016"

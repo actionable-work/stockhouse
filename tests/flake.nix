@@ -22,13 +22,17 @@
     };
   in {
     checks.${system} =
-      import ./module-proxy.test.nix moduleArgs
-      // import ./module-ingest.test.nix moduleArgs
-      // import ./module-auth.test.nix moduleArgs
-      // import ./module-auth-wrapper.test.nix moduleArgs
-      // import ./module-upload.test.nix moduleArgs
-      // import ./module-upload-protocol.test.nix moduleArgs
-      // import ./module-lease.test.nix moduleArgs
+      # Keep assertions lazy so profiling a check only evaluates its own cases.
+      nixpkgs.lib.genAttrs [
+        "module-nixos"
+        "module-proxy"
+        "module-ingest"
+        "module-auth"
+        "module-auth-wrapper"
+        "module-upload"
+        "module-upload-protocol"
+        "module-lease"
+      ] (name: (import ./${name}.test.nix moduleArgs).${name})
       // import ./vm-proxy.test.nix vmArgs
       // import ./vm-substitution.test.nix vmArgs
       // import ./vm-durability.test.nix vmArgs

@@ -136,7 +136,6 @@
         pollInterval = 1;
       };
     };
-    specialisation.upgraded.configuration.services.stockhouse.proxy.priority = lib.mkForce 45;
   };
 
   # Helpers and boot steps shared by every story.
@@ -263,6 +262,8 @@ in {
   story = story: {
     script,
     passthru,
+    extraModules ? [],
+    withUpgrade ? false,
     signIn ? false,
     backend ? "nix-copy",
     fakeProtocol ? "v3",
@@ -271,6 +272,10 @@ in {
       name = "stockhouse-vm-${story}";
       nodes.machine.imports =
         [node]
+        ++ extraModules
+        ++ lib.optional withUpgrade {
+          specialisation.upgraded.configuration.services.stockhouse.proxy.priority = lib.mkForce 45;
+        }
         ++ lib.optional signIn authModule
         ++ lib.optional (backend == "server") (serverNode fakeProtocol);
       testScript = prelude + script;
