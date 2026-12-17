@@ -259,6 +259,7 @@
   # The sign-in node module: fake OAuth server and sealed server sign-in.
   authModule = import ./auth.nix {inherit pkgs lib keyName publicKey;};
 in {
+  authSettings = authModule.services.stockhouse;
   story = story: {
     script,
     passthru,

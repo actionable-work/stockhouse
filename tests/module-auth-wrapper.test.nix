@@ -22,7 +22,10 @@ in
   assert auth.unitCredential.toml == {server = "${auth.configFile}";};
   assert auth.unitCredential.serviceConfig.ReadWritePaths == ["/var/lib/stockhouse/auth"];
   assert auth.unitCredential.serviceConfig.LoadCredentialEncrypted == ["stockhouse-token-key:/etc/stockhouse/token-key.cred"];
-  assert auth.unitCredential.unitConfig.requires == ["stockhouse-token-key.service"];
+  assert auth.unitCredential.unitConfig.requires == ["stockhouse-auth-dir.service" "stockhouse-token-key.service"];
+  assert lib.elem "stockhouse-auth-dir.service" proxyUnit.after;
+  assert lib.elem "stockhouse-auth-dir.service" proxyUnit.requires;
+  assert noKey.services.stockhouse.auth.unitCredential.unitConfig.requires == ["stockhouse-auth-dir.service"];
   assert proxyUnit.serviceConfig.LoadCredentialEncrypted == auth.unitCredential.serviceConfig.LoadCredentialEncrypted;
   # MODULE-015: the wrapper is installed.
   assert lib.elem auth.wrapper cfg.environment.systemPackages; {
@@ -60,6 +63,8 @@ in
           ./wrapper $good
           grep -qx -- '--pipe' argv && grep -qx -- '--wait' argv
           grep -qx 'User=stockhouse' argv
+          grep -qx 'Requires=stockhouse-auth-dir.service' argv
+          grep -qx 'After=stockhouse-auth-dir.service' argv
           grep -qx 'LoadCredentialEncrypted=stockhouse-token-key:/etc/stockhouse/token-key.cred' argv
           grep -qx 'ReadWritePaths=/var/lib/stockhouse/auth' argv
           grep -qx -- '--config' argv

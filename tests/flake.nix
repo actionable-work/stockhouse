@@ -45,6 +45,7 @@
       // import ./vm-upload-v2-recovery.test.nix vmArgs
       // import ./vm-upload-v3.test.nix vmArgs
       // import ./vm-upload-v3-recovery.test.nix vmArgs
+      // import ./vm-auth-switch.test.nix vmArgs
       // import ./vm-signin.test.nix vmArgs
       // import ./vm-refresh.test.nix vmArgs;
   };

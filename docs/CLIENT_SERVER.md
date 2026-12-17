@@ -24,6 +24,15 @@ detailed plans are [`plans/AUTH.md`](plans/AUTH.md) and
 | CLI | `stockhouse-cli` | `login [--device]`, `logout`, `refresh` and `status --config` through `--config <auth.toml>`, and `lease --config`. Endpoint, credential-source and audience errors exit 2 before the queue is touched |
 | NixOS | `nix/module.nix` | `services.stockhouse.auth` with the `stockhouse-auth` wrapper and key oneshot. `uploader.backend = "server"` on the private tier with the signed-in credential (`auth.unitCredential`) or a `LoadCredential` file. Shared hardening with explicit writable paths. `fallback = true` with `configureNix`, so a proxy 503 or 502 builds locally instead of failing the build. `stockhouse-lease.service` started by the boot/hourly timer, the separate persistent daily timer and the activation-restarted switch timer, never part of boot or activation, with exit 75 as success. `proxy.narinfoCacheNegativeTtl` (60 s) |
 
+## Sign-in on a running system
+
+The proxy, server uploader, lease service and `stockhouse-auth` wrapper
+require `stockhouse-auth-dir.service` and start after it. This oneshot
+applies only the token directory's tmpfiles rule before systemd sets up
+each consumer's writable paths. It preserves existing tokens and sets
+`0700 stockhouse:stockhouse` at the default or configured location.
+VM-041 covers first activation and VM-042 covers wrapper-first use.
+
 ## Test-only refresh override
 
 [Automatic rejection tests](plans/REFRESH_TEST_OVERRIDE.md) can enable
