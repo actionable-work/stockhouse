@@ -67,6 +67,9 @@
   keyCredential = "stockhouse-token-key";
   keyUnit = "stockhouse-token-key.service";
   createKey = sealed && auth.store.createKey;
+  authDirRule = "d ${auth.store.directory} 0700 stockhouse stockhouse -";
+  authDirConfig = pkgs.writeText "stockhouse-auth-dir.conf" (authDirRule + "\n");
+  authUnits = ["stockhouse-auth-dir.service"] ++ lib.optional createKey keyUnit;
   secureUrl = url:
     lib.hasPrefix "https://" url
     || builtins.match "http://(127[.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}|[[]::1[]])(:[0-9]+)?/.*" url != null;
@@ -103,9 +106,9 @@
       // lib.optionalAttrs sealed {
         LoadCredentialEncrypted = ["${keyCredential}:${auth.store.keyCredentialFile}"];
       };
-    unitConfig = lib.optionalAttrs createKey {
-      after = [keyUnit];
-      requires = [keyUnit];
+    unitConfig = {
+      after = authUnits;
+      requires = authUnits;
     };
   };
   systemdRun = "${config.systemd.package}/bin/systemd-run";
@@ -122,6 +125,7 @@
       "RestrictSUIDSGID=yes"
       "ReadWritePaths=${auth.store.directory}"
     ]
+    ++ lib.concatMap (unit: ["Requires=${unit}" "After=${unit}"]) authUnits
     ++ lib.optional sealed "LoadCredentialEncrypted=${keyCredential}:${auth.store.keyCredentialFile}";
   wrapper = pkgs.writeShellScriptBin "stockhouse-auth" ''
     if [ "$(${pkgs.coreutils}/bin/id -u)" != 0 ]; then
@@ -583,7 +587,19 @@ in {
 
     (mkIf cfg.auth.enable {
       assertions = authAssertions;
-      systemd.tmpfiles.rules = ["d ${auth.store.directory} 0700 stockhouse stockhouse -"];
+      systemd.tmpfiles.rules = [authDirRule];
+      # A live switch can start consumers before tmpfiles setup. Even
+      # an ordinary ExecStartPre needs the consumer's ReadWritePaths to exist already.
+      systemd.services.stockhouse-auth-dir = {
+        description = "Prepare the Stockhouse token store directory";
+        unitConfig.RequiresMountsFor = [auth.store.directory];
+        # Each wrapper invocation can start this oneshot, including bursts of refreshes.
+        unitConfig.StartLimitIntervalSec = 0;
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${config.systemd.package}/bin/systemd-tmpfiles --create ${authDirConfig}";
+        };
+      };
       environment.systemPackages = [wrapper];
       systemd.services.stockhouse-token-key = mkIf createKey {
         description = "Create the Stockhouse token sealing key";

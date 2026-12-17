@@ -439,3 +439,25 @@ type = "event"
 trigger = "the fake server answers the next completion `202 verifying` with `Retry-After: 1`"
 system = "installed client"
 action = "send the identical completion again after about one second and publish the path without another chunk upload"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-041"
+title = "First activation prepares the shared token store"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "a running machine without sign-in switches to sign-in with the proxy and server uploader enabled and no default store directory"
+system = "installed client"
+action = "prepare the default directory as 0700 stockhouse:stockhouse before namespace setup so both units start on their first attempt"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-042"
+title = "The wrapper can be the first token store consumer"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "root runs stockhouse-auth status before either service starts with a missing custom store directory outside /var/lib"
+system = "installed client"
+action = "prepare the configured directory as 0700 stockhouse:stockhouse and report signed-out status successfully"

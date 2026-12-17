@@ -217,7 +217,7 @@ Behavior:
       LoadCredentialEncrypted = [ "stockhouse-token-key:<keyCredentialFile>" ];  # sealed mode only
       ReadWritePaths = [ store.directory ];
     };
-    unitConfig = { after = [ "stockhouse-token-key.service" ]; requires = [ "stockhouse-token-key.service" ]; };  # with createKey
+    unitConfig = { after = [ "stockhouse-auth-dir.service" "stockhouse-token-key.service" ]; requires = [ "stockhouse-auth-dir.service" "stockhouse-token-key.service" ]; };  # with createKey
   };
   ```
 
@@ -237,6 +237,14 @@ Behavior:
   `RestrictSUIDSGID = true`; it adds `UMask = 0077` and the
   `unitCredential.serviceConfig`. A `tmpfiles` rule creates `store.directory`
   as `0700 stockhouse:stockhouse`.
+
+  For live activation (VM-041) and first use by the wrapper (VM-042),
+  a root oneshot `stockhouse-auth-dir.service` applies just this directory
+  rule on demand. All consumers, including the transient wrapper unit,
+  require it and start after it. The sealing key dependency remains
+  conditional on key creation. This prepares the persistent directory
+  before systemd sets up `ReadWritePaths` for any command in the consumer,
+  including ordinary pre-start commands. Reapplying the rule preserves stored tokens.
 
   Justification: the proxy and the uploader must both read and rotate one
   refresh token under one lock, because a refresh token is single use and a
