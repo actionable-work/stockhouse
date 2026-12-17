@@ -34,6 +34,8 @@ pub enum AuthConfigError {
     InvalidPrivateTier,
     /// The client ID is empty, too long or not visible ASCII.
     InvalidClientId,
+    /// The machine secret path is unsafe.
+    InvalidClientSecretFile,
     /// The scopes are empty, repeated or malformed.
     InvalidScope,
     /// The request timeout is outside 1–300 s.
@@ -56,6 +58,7 @@ impl fmt::Display for AuthConfigError {
             }
             Self::InvalidPrivateTier => "has an invalid private tier URL",
             Self::InvalidClientId => "has an invalid client ID",
+            Self::InvalidClientSecretFile => "has an invalid client secret file path",
             Self::InvalidScope => "has invalid scopes",
             Self::InvalidTimeout => "has a request timeout outside 1-300 s",
             Self::UnsafeTestInvalidationOverride => {
@@ -103,6 +106,8 @@ pub struct AuthConfig {
     pub endpoints: Endpoints,
     /// The public client ID.
     pub client_id: String,
+    /// Runtime file selecting the client credentials grant.
+    pub client_secret_file: Option<PathBuf>,
     /// Requested scopes.
     pub scopes: Vec<String>,
     /// The private tier base URL the tokens are for.
@@ -124,7 +129,8 @@ struct Raw {
     test_only_bypass_invalidation_guard: bool,
     server: String,
     client_id: String,
-    scopes: Vec<String>,
+    client_secret_file: Option<PathBuf>,
+    scopes: Option<Vec<String>>,
     private_tier: String,
     request_timeout_secs: Option<u64>,
     endpoints: RawEndpoints,
@@ -175,11 +181,16 @@ impl AuthConfig {
             endpoints,
             server,
             client_id: client_id(raw.client_id)?,
-            scopes: scopes(raw.scopes)?,
+            scopes: requested_scopes(raw.scopes, raw.client_secret_file.is_some())?,
+            client_secret_file: raw
+                .client_secret_file
+                .map(runtime_path)
+                .transpose()
+                .map_err(|_| AuthConfigError::InvalidClientSecretFile)?,
             private_tier: private_tier(&raw.private_tier)?,
             timeout: timeout(raw.request_timeout_secs)?,
             store_kind: store_kind(&raw.store)?,
-            store_directory: store_directory(raw.store.directory)?,
+            store_directory: runtime_path(raw.store.directory)?,
         };
         if config.test_only_bypass_invalidation_guard
             && !(test_host(&config.server) && test_host(&config.private_tier))
@@ -191,9 +202,18 @@ impl AuthConfig {
 
     /// The store binding for this configuration.
     pub fn binding(&self) -> Binding {
+        // A space cannot occur in an interactive client ID.
+        let machine = self.client_secret_file.as_ref().map(|path| {
+            format!(
+                "client_credentials {}:{} {}",
+                path.as_os_str().len(),
+                path.display(),
+                self.scope()
+            )
+        });
         Binding::new(
             self.endpoints.token.as_str(),
-            &self.client_id,
+            machine.as_deref().unwrap_or(&self.client_id),
             self.private_tier.as_str(),
         )
     }
@@ -306,7 +326,15 @@ fn scope_token(scope: &str) -> bool {
             .all(|b| b == 0x21 || (0x23..=0x5b).contains(&b) || (0x5d..=0x7e).contains(&b))
 }
 
-fn scopes(scopes: Vec<String>) -> Result<Vec<String>, AuthConfigError> {
+fn requested_scopes(
+    configured: Option<Vec<String>>,
+    machine: bool,
+) -> Result<Vec<String>, AuthConfigError> {
+    let scopes = match configured {
+        Some(scopes) => scopes,
+        None if machine => vec!["cache:read".into(), "cache:write".into()],
+        None => return Err(AuthConfigError::Parse),
+    };
     let unique = scopes
         .iter()
         .enumerate()
@@ -336,7 +364,7 @@ fn store_kind(raw: &RawStore) -> Result<StoreKind, AuthConfigError> {
     }
 }
 
-fn store_directory(dir: PathBuf) -> Result<PathBuf, AuthConfigError> {
+fn runtime_path(dir: PathBuf) -> Result<PathBuf, AuthConfigError> {
     let bytes = dir.as_os_str().as_encoded_bytes();
     let normal = !bytes.split(|&b| b == b'/').any(|s| s == b"." || s == b"..");
     if dir.is_absolute() && normal && !dir.starts_with("/nix/store") {

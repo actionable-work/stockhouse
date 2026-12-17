@@ -30,14 +30,14 @@
     {
       "manifest_path": "packages/rust/libs/auth/Cargo.toml",
       "name": "stockhouse-auth",
-      "overall_score": 99.87,
-      "sloc": 988,
+      "overall_score": 99.84,
+      "sloc": 1087,
       "subscores": {
-        "complexity": 0.13,
+        "complexity": 0.16,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.0
+        "size": 0.01
       }
     },
     {
@@ -56,14 +56,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/Cargo.toml",
       "name": "stockhouse-cli",
-      "overall_score": 99.11,
-      "sloc": 494,
+      "overall_score": 99.16,
+      "sloc": 505,
       "subscores": {
-        "complexity": 0.73,
+        "complexity": 0.68,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.17
+        "size": 0.16
       }
     },
     {
@@ -109,7 +109,7 @@
       "manifest_path": "packages/rust/libs/oauth_fake/Cargo.toml",
       "name": "stockhouse-oauth-fake",
       "overall_score": 100.0,
-      "sloc": 462,
+      "sloc": 470,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
@@ -314,7 +314,7 @@
       }
     }
   ],
-  "input_digest": "e9f31d6fdd370b8d58d480f95a8c00559a03a88e02e850a36c01f4b3cdca672b",
+  "input_digest": "a9bce6dcd332c1538ad44f9825fc619af6ec350d1a386e2ac05b5cf56926c066",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -340,7 +340,7 @@
   "workspace": {
     "crate_count": 24,
     "overall_score": 99.58,
-    "sloc": 17545,
+    "sloc": 17663,
     "subscores": {
       "complexity": 0.2,
       "crateSize": 0.1,

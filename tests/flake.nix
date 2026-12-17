@@ -28,12 +28,12 @@
         "module-proxy"
         "module-ingest"
         "module-auth"
-        "module-auth-invalidation"
         "module-auth-wrapper"
         "module-upload"
         "module-upload-protocol"
         "module-lease"
       ] (name: (import ./${name}.test.nix moduleArgs).${name})
+      // import ./module-auth-invalidation.test.nix moduleArgs
       // import ./vm-proxy.test.nix vmArgs
       // import ./vm-substitution.test.nix vmArgs
       // import ./vm-durability.test.nix vmArgs

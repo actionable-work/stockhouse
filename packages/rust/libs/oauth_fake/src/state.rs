@@ -35,6 +35,8 @@ pub struct Scripted {
     pub delay: Duration,
     /// `Location` header.
     pub location: Option<String>,
+    /// Optional Retry-After delay seconds.
+    pub retry_after: Option<u64>,
 }
 
 impl Scripted {
@@ -45,6 +47,7 @@ impl Scripted {
             body: body.to_owned(),
             delay: Duration::ZERO,
             location: None,
+            retry_after: None,
         }
     }
 

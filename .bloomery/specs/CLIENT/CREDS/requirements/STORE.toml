@@ -40,7 +40,7 @@ manual = false
 design = "design/store.md"
 [requirements.ears]
 type = "event"
-trigger = "a stored token set was written for a different token endpoint, client ID or private tier"
+trigger = "a stored token set was written for a different token endpoint, interactive client ID or machine identity or private tier"
 system = "token store"
 action = "return `StoreError::Mismatch` and leave the file unchanged"
 

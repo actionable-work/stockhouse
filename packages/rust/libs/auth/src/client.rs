@@ -17,6 +17,8 @@ pub const MAX_BODY: usize = 65_536;
 pub struct Reply {
     /// The HTTP status.
     pub status: u16,
+    /// Delay seconds supplied by a rate-limited endpoint.
+    pub retry_after: Option<u64>,
     /// The body, zeroed on drop.
     pub body: Zeroizing<Vec<u8>>,
 }
@@ -67,6 +69,10 @@ pub async fn post_form(
         .await
         .map_err(|_| Failure::Transient(Transient::Transport))?;
     let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok()?.parse().ok());
     let mut out = Zeroizing::new(Vec::new());
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
@@ -76,7 +82,11 @@ pub async fn post_form(
         }
         out.extend_from_slice(&chunk);
     }
-    Ok(Reply { status, body: out })
+    Ok(Reply {
+        status,
+        retry_after,
+        body: out,
+    })
 }
 
 /// Runs `future` to completion on a scoped OS thread with its own

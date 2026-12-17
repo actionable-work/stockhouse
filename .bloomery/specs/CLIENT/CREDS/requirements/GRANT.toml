@@ -183,7 +183,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "the client sends a token, device authorization or revocation request"
+trigger = "in interactive mode, the client sends a token, device authorization or revocation request"
 system = "token endpoint client"
 action = "send a form body with `client_id` and no `Authorization` header"
 

@@ -18,7 +18,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "another process writes or deletes the token store between two `credential` calls"
+trigger = "in interactive mode, another process writes or deletes the token store between two `credential` calls"
 system = "server credential"
 action = "return the newly stored access token, or `CredentialError::SignedOut` after a delete, on the later call"
 
@@ -29,7 +29,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "`credential` is called within 60 s of the stored access token's expiry, or after it"
+trigger = "in interactive mode, `credential` is called within 60 s of the stored access token's expiry, or after it"
 system = "server credential"
 action = "acquire the store lock, re-read the store and send one `grant_type=refresh_token` request with the re-read refresh token and `client_id`"
 
@@ -106,7 +106,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "the stored access token has expired or is rejected and the token set has no refresh token"
+trigger = "in interactive mode, the stored access token has expired or is rejected and the token set has no refresh token"
 system = "server credential"
 action = "return `CredentialError::SignedOut` without sending a request"
 
@@ -161,7 +161,7 @@ manual = false
 design = "design/oauth.md"
 [requirements.ears]
 type = "event"
-trigger = "`invalidate` is called with the stored access token while no token set is stored, the set has no refresh token, or the test bypass is inactive and either the set was obtained less than 60 s ago or this source performed an invalidation-forced refresh less than 60 s ago"
+trigger = "in interactive mode, `invalidate` is called with the stored access token while no token set is stored, the set has no refresh token, or the test bypass is inactive and either the set was obtained less than 60 s ago or this source performed an invalidation-forced refresh less than 60 s ago"
 system = "server credential"
 action = "return `false` at once when no token set is stored; otherwise wait for the store lock (held by any refresh in progress) and return `true` if the store then holds a different access token, else `false`; in every case record nothing and send no request"
 

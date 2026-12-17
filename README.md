@@ -30,7 +30,8 @@ not part of this release.
   overflow, then rescans the local store to recover any paths it dropped.
   Each upload keeps its identity across restarts. Uploader failures never
   fail or block a build.
-- **Server sign-in**: an OAuth 2.0 public client. `stockhouse-auth login`
+- **Server sign-in** supports [unattended hosts](docs/CLIENT_SERVER.md#unattended-hosts)
+  with OAuth client credentials. For interactive use, `stockhouse-auth login`
   signs the machine in through a browser on the same machine (loopback
   redirect with PKCE) or, with `--device`, by entering a code on any device.
   Tokens are kept in a store sealed with XChaCha20-Poly1305 under a key held
@@ -103,9 +104,11 @@ Add the flake to a NixOS configuration:
           #   endpoints = { authorization = "…"; token = "…"; deviceAuthorization = "…"; revocation = "…"; };
           #   clientId = "…";
           #   scopes = [ "cache:read" "cache:write" ];
+          #   # Unattended hosts can skip device login by setting this path.
+          #   clientSecretFile = "/run/keys/stockhouse-machine";
           # };
           # services.stockhouse.uploader.backend = "server";
-          # then, as root: stockhouse-auth login --device
+          # Without clientSecretFile, run stockhouse-auth login --device as root.
         }
       ];
     };

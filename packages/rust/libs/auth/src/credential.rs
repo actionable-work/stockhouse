@@ -7,7 +7,7 @@ use crate::{AuthConfig, Clock};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
-use stockhouse_credentials::{CredentialError, CredentialSource, Secret};
+use stockhouse_credentials::{CredentialError, CredentialSource, OwnerOnlyFile, Secret};
 use stockhouse_token_store::{Lock, Store, StoreError, TokenSet};
 
 /// Refresh this many seconds before expiry.
@@ -90,18 +90,18 @@ impl ServerCredential {
         now < set.expires_at && !self.rejected(set)
     }
 
-    fn read(&self) -> Result<TokenSet, CredentialError> {
-        self.store
-            .read()
-            .map_err(store_error)?
-            .ok_or(CredentialError::SignedOut)
+    fn read(&self) -> Result<Option<TokenSet>, CredentialError> {
+        let set = self.store.read().map_err(store_error)?;
+        if set.is_none() && self.config.client_secret_file.is_none() {
+            return Err(CredentialError::SignedOut);
+        }
+        Ok(set)
     }
 
-    /// Treats the stored access token as rejected, without the automatic
-    /// limits, then resolves the credential (`stockhouse refresh`).
+    /// Rejects the current token without the automatic limits.
     pub fn force_refresh(&self) -> Result<Secret, CredentialError> {
-        let set = self.read()?;
-        self.memory().rejected = Some(digest(&set.access_token));
+        let rejected = self.read()?.map(|set| digest(&set.access_token));
+        self.memory().rejected = rejected;
         self.credential()
     }
 
@@ -113,22 +113,47 @@ impl ServerCredential {
             .map_err(store_error)?;
         let set = self.read()?;
         let now = self.clock.now();
-        if self.fresh(&set, now) {
-            return Ok(set.access_token);
-        }
-        let Some(refresh_token) = set.refresh_token.as_ref() else {
-            return if self.usable(&set, now) {
-                Ok(set.access_token)
-            } else {
-                Err(CredentialError::SignedOut)
-            };
+        let set = match set {
+            Some(current) if self.fresh(&current, now) => return Ok(current.access_token),
+            stale => stale,
         };
         if self.memory().backoff_until.is_some_and(|until| now < until) {
             return self.fallback(set, now);
         }
-        let forced = self.rejected(&set);
-        let outcome = self.send_refresh(refresh_token, now);
+        let forced = set.as_ref().is_some_and(|old| self.rejected(old));
+        let outcome = if let Some(path) = &self.config.client_secret_file {
+            let secret = OwnerOnlyFile::new(path.clone()).credential()?;
+            self.exchange(&secret, now)
+        } else if let Some(token) = set.as_ref().and_then(|old| old.refresh_token.as_ref()) {
+            self.send_refresh(token, now)
+        } else {
+            return self
+                .fallback(set, now)
+                .map_err(|_| CredentialError::SignedOut);
+        };
         self.settle(&lock, set, outcome, forced, now)
+    }
+
+    fn exchange(&self, secret: &Secret, now: u64) -> Result<TokenSet, Failure> {
+        let scope = self.config.scope();
+        let fields = [
+            ("grant_type", "client_credentials"),
+            (
+                "client_secret",
+                std::str::from_utf8(secret.expose()).expect("visible ASCII"),
+            ),
+            ("scope", scope.as_str()),
+        ];
+        let reply = block_on(post_form(
+            &self.config,
+            &self.config.endpoints.token,
+            &fields,
+        ))?;
+        if reply.status == 429 {
+            let delay = reply.retry_after.unwrap_or_default().max(BACKOFF_SECS);
+            self.memory().backoff_until = Some(self.clock.now().saturating_add(delay));
+        }
+        token_outcome(Ok(reply), now)
     }
 
     fn send_refresh(&self, refresh_token: &Secret, now: u64) -> Result<TokenSet, Failure> {
@@ -143,46 +168,73 @@ impl ServerCredential {
         token_outcome(block_on(post_form(&self.config, url, &fields)), now)
     }
 
-    fn fallback(&self, set: TokenSet, now: u64) -> Result<Secret, CredentialError> {
-        if self.usable(&set, now) {
+    fn fallback(&self, set: Option<TokenSet>, now: u64) -> Result<Secret, CredentialError> {
+        if let Some(set) = set.filter(|old| self.usable(old, now)) {
             Ok(set.access_token)
         } else {
             Err(CredentialError::RefreshUnavailable)
         }
     }
 
+    fn save(
+        &self,
+        lock: &Lock,
+        new: TokenSet,
+        forced: bool,
+        now: u64,
+    ) -> Result<Secret, CredentialError> {
+        self.store
+            .write(lock, &new)
+            .map_err(|_| CredentialError::RefreshUnavailable)?;
+        let mut memory = self.memory();
+        memory.rejected = None;
+        if forced {
+            memory.forced_at = Some(now);
+        }
+        Ok(new.access_token)
+    }
+
     fn settle(
         &self,
         lock: &Lock,
-        old: TokenSet,
+        old: Option<TokenSet>,
         outcome: Result<TokenSet, Failure>,
         forced: bool,
         now: u64,
     ) -> Result<Secret, CredentialError> {
         match outcome {
             Ok(mut new) => {
-                if new.refresh_token.is_none() {
-                    new.refresh_token = old.refresh_token;
+                if self.config.client_secret_file.is_some() {
+                    new.refresh_token = None;
+                } else if new.refresh_token.is_none() {
+                    new.refresh_token = old.and_then(|set| set.refresh_token);
                 }
-                self.store
-                    .write(lock, &new)
-                    .map_err(|_| CredentialError::RefreshUnavailable)?;
-                let mut memory = self.memory();
-                memory.rejected = None;
-                if forced {
-                    memory.forced_at = Some(now);
-                }
-                Ok(new.access_token)
+                self.save(lock, new, forced, now)
             }
-            Err(Failure::OAuth(OAuthCode::InvalidGrant)) => {
+            Err(Failure::OAuth(OAuthCode::InvalidGrant))
+                if self.config.client_secret_file.is_none() =>
+            {
                 let _ = self.store.delete(lock);
                 Err(CredentialError::SignedOut)
             }
             Err(failure) if failure.is_transient() => {
-                self.memory().backoff_until = Some(now + BACKOFF_SECS);
-                self.fallback(old, now)
+                let failed_at = self.clock.now();
+                let mut memory = self.memory();
+                memory.backoff_until = Some(
+                    memory
+                        .backoff_until
+                        .unwrap_or_default()
+                        .max(failed_at.saturating_add(BACKOFF_SECS)),
+                );
+                drop(memory);
+                self.fallback(old, failed_at)
             }
-            Err(_) => Err(CredentialError::RefreshRejected),
+            Err(failure) => {
+                if self.config.client_secret_file.is_some() {
+                    eprintln!("ERROR stockhouse-auth: client_credentials: {failure}");
+                }
+                Err(CredentialError::RefreshRejected)
+            }
         }
     }
 }
@@ -209,28 +261,29 @@ impl ServerCredential {
             return false;
         };
         self.read()
-            .is_ok_and(|set| set.access_token.expose() != rejected.expose())
+            .is_ok_and(|set| set.is_some_and(|set| set.access_token.expose() != rejected.expose()))
     }
 }
 
 impl CredentialSource for ServerCredential {
     fn credential(&self) -> Result<Secret, CredentialError> {
-        let set = self.read()?;
-        if self.fresh(&set, self.clock.now()) {
+        if let Some(set) = self.read()?.filter(|set| self.fresh(set, self.clock.now())) {
             return Ok(set.access_token);
         }
         self.refresh_locked()
     }
 
     fn invalidate(&self, rejected: &Secret) -> bool {
-        let Ok(set) = self.read() else {
+        let Ok(Some(set)) = self.read() else {
             return false;
         };
         if set.access_token.expose() != rejected.expose() {
             // Another process already replaced it; retrying uses the new one.
             return true;
         }
-        if set.refresh_token.is_none() || self.invalidation_guarded(set.obtained_at) {
+        if (set.refresh_token.is_none() && self.config.client_secret_file.is_none())
+            || self.invalidation_guarded(set.obtained_at)
+        {
             return self.replaced_after_lock(rejected);
         }
         self.memory().rejected = Some(digest(rejected));

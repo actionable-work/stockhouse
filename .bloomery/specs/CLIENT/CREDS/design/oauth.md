@@ -1,6 +1,6 @@
 # Server sign-in and refresh design
 
-The client is an OAuth 2.0 public client (RFC 6749, no client secret). It
+In interactive mode the client is an OAuth 2.0 public client (RFC 6749, no client secret). It
 signs in with the authorization code grant over a loopback redirect (RFC 8252)
 with S256 PKCE (RFC 7636), or with the device authorization grant (RFC 8628).
 It refreshes the access token before it expires, serialized across processes,
@@ -74,7 +74,7 @@ reply trickling in byte by byte cannot hold the store lock; exceeding it is
 `Transient(Transport)`), and response bodies read to at most 65 536 bytes
 (`TooLarge` beyond). Requests are `POST` with
 `Content-Type: application/x-www-form-urlencoded`, `Accept: application/json`
-and the public client's `client_id` in the body. No request ever carries an
+and the public client's `client_id` in the body for interactive mode. No request ever carries an
 `Authorization` header: the refresh token, authorization code, PKCE verifier
 and device code travel only in the body to the token endpoint, and tokens
 being revoked only in the body to the revocation endpoint. Form bodies and
@@ -207,7 +207,7 @@ warning and does not fail the login. When the current store is `Corrupt` or
 `Mismatch`, login overwrites it without revoking anything (its tokens cannot
 be trusted or are for another server).
 
-## Refresh
+## Interactive refresh
 
 `ServerCredential` (`stockhouse-auth`) implements `CredentialSource` over the
 configuration and store. Every `credential()` call re-reads the store (no
@@ -385,13 +385,13 @@ after the store is gone (and reports `SignedOut`).
 network and prints one JSON object:
 
 ```json
-{"signed_in":true,"expires_at":1700000600,"expires_in_secs":512,"refreshable":true,
+{"credential_mode":"interactive","signed_in":true,"expires_at":1700000600,"expires_in_secs":512,"refreshable":true,
  "scope":"cache:read cache:write","store":"sealed"}
 ```
 
-When there is no token set it prints `{"signed_in":false,"store":"sealed"}`;
+When there is no token set it prints `{"credential_mode":"interactive","signed_in":false,"store":"sealed"}`;
 when the store cannot be read it prints
-`{"signed_in":false,"store":"sealed","error":"<store error kind>"}`.
+`{"credential_mode":"interactive","signed_in":false,"store":"sealed","error":"<store error kind>"}`.
 `signed_in` is true when a token set is stored and either the access token
 has not expired or it has a refresh token. Status never prints a token, the
 binding or the key.
@@ -421,3 +421,21 @@ the operator to open: it carries `state` and `code_challenge` (never the
 verifier), as the flow requires.
 None of them appears in process arguments, environment variables or files
 other than the token store.
+
+## Machine sign-in
+
+An optional absolute runtime string path `client_secret_file` selects RFC 6749
+§4.4. Keep the version 1 endpoint and public ID settings for compatibility.
+Only interactive requests use that ID. Machine scopes default to
+`cache:read cache:write`. Bind the existing store to a distinct machine
+identifier containing the path and scopes. Changing bindings requires clearing
+the old store with logout. Rotation in place takes effect on the next exchange.
+
+On cache miss, expiry margin or guarded invalidation, recheck under the same
+lock and use the owner-only file source and existing form client. Send only
+grant type, secret and scope. Discard any refresh token. Apply refresh fallback
+and backoff including numeric Retry-After on 429. Log permanent failures by
+classification alone. Login resolves the credential, refresh forces exchange,
+status reports mode offline and logout deletes locally. The next use can
+reacquire. The NixOS module passes only a string path and asserts file
+existence for consuming services, keeping status and logout usable offline.

@@ -41,7 +41,9 @@ fn store_is_re_read_on_every_use() {
         "replaced-access-1"
     );
     let store = s.config.store();
-    store.delete(&store.lock(Duration::ZERO).unwrap()).unwrap();
+    store
+        .delete(&store.lock(Duration::from_secs(1)).unwrap())
+        .unwrap();
     assert_eq!(
         credential.credential().map(|_| ()),
         Err(CredentialError::SignedOut)
@@ -71,7 +73,7 @@ fn refresh_by_another_process_is_reused() {
     let s = Arc::new(Setup::new());
     s.sign_in(NOW, NOW + 30);
     let store = s.config.store();
-    let lock = store.lock(Duration::ZERO).unwrap();
+    let lock = store.lock(Duration::from_secs(1)).unwrap();
     let other = s.clone();
     let waiter = std::thread::spawn(move || other.credential().credential().map(|c| expose(&c)));
     std::thread::sleep(Duration::from_millis(300));
@@ -87,7 +89,7 @@ fn no_refresh_without_the_lock() {
     let s = Setup::new();
     s.sign_in(NOW, NOW + 30);
     let store = s.config.store();
-    let _held = store.lock(Duration::ZERO).unwrap();
+    let _held = store.lock(Duration::from_secs(1)).unwrap();
     assert_eq!(
         s.credential().credential().map(|_| ()),
         Err(CredentialError::RefreshUnavailable)
@@ -385,7 +387,7 @@ fn invalidation_waits_for_a_refresh_in_progress() {
     let s = Arc::new(Setup::new());
     let (young, _) = s.sign_in(NOW - 10, NOW + 590);
     let store = s.config.store();
-    let lock = store.lock(Duration::ZERO).unwrap();
+    let lock = store.lock(Duration::from_secs(1)).unwrap();
     let other = s.clone();
     let rejected = young.clone();
     let waiter = std::thread::spawn(move || other.credential().invalidate(&secret(&rejected)));

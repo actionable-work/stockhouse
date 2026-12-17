@@ -89,7 +89,11 @@ pub fn logout(config: &AuthConfig) -> Result<LogoutOutcome, StoreError> {
         Err(error) if untrusted(error) => None,
         Err(error) => return Err(error),
     };
-    let outcome = match set.as_ref().and_then(|s| s.refresh_token.as_ref()) {
+    let outcome = match set
+        .as_ref()
+        .filter(|_| config.client_secret_file.is_none())
+        .and_then(|s| s.refresh_token.as_ref())
+    {
         Some(token) => match block_on(revoke(config, token)) {
             Ok(()) => LogoutOutcome::Revoked,
             Err(failure) => LogoutOutcome::RevocationFailed(failure),
@@ -103,6 +107,8 @@ pub fn logout(config: &AuthConfig) -> Result<LogoutOutcome, StoreError> {
 /// The session status printed by `stockhouse status --config`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Status {
+    /// Configured grant family, independent of the cached session.
+    pub credential_mode: &'static str,
     /// Whether a usable session is stored.
     pub signed_in: bool,
     /// Access token expiry, Unix seconds.
@@ -128,6 +134,11 @@ pub struct Status {
 pub fn status(config: &AuthConfig, clock: &dyn Clock) -> Status {
     let store = config.store();
     let mut status = Status {
+        credential_mode: if config.client_secret_file.is_some() {
+            "client_credentials"
+        } else {
+            "interactive"
+        },
         signed_in: false,
         expires_at: None,
         expires_in_secs: None,

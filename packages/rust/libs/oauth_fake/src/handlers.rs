@@ -44,6 +44,11 @@ fn record(parts: &Parts, body: &[u8]) -> Recorded {
 
 fn scripted(scripted: Scripted) -> Reply {
     let mut response = reply(scripted.status, scripted.body);
+    if let Some(seconds) = scripted.retry_after {
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, seconds.into());
+    }
     if let Some(location) = scripted.location {
         response
             .headers_mut()
