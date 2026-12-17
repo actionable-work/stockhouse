@@ -51,6 +51,12 @@ pub struct Observation {
 
 #[derive(Default)]
 pub struct UploadReport {
+    /// Decoded v3 payload bytes fully streamed, including retries.
+    pub raw_bytes: u64,
+    /// Corresponding transmitted payload bytes, excluding framing.
+    pub wire_bytes: u64,
+    /// Entries sent raw despite enabled compression.
+    pub raw_fallbacks: u64,
     pub jobs: std::collections::HashMap<StorePath, Observation>,
     pub warnings: Vec<String>,
     /// Monotonic time spent in the batch, including request-level waits.

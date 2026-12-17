@@ -36,11 +36,13 @@ const WINDOW_BYTES: usize = MAX_PAYLOAD - SCRATCH;
 
 struct Item {
     id: ChunkId,
+    size: usize,
     bytes: Arc<Vec<u8>>,
 }
 
 #[derive(Default)]
 pub(crate) struct Window {
+    arena: crate::encode::Arena,
     items: Vec<Item>,
     bytes: usize,
     seen: HashSet<ChunkId>,
@@ -53,6 +55,13 @@ impl Window {
             observe,
             ..Self::default()
         }
+    }
+
+    /// A second dump must query presence again, but can reuse the slot's storage.
+    pub(crate) fn restart(mut self) -> Self {
+        debug_assert!(self.items.is_empty());
+        self.seen.clear();
+        self
     }
 
     pub(crate) fn add(
@@ -69,15 +78,19 @@ impl Window {
         if !self.seen.insert(chunk.id) {
             return Ok(());
         }
-        if self.bytes + chunk.bytes.len() > WINDOW_BYTES || self.items.len() == MAX_UPLOAD_ENTRIES {
+        let reserve = crate::encode::reserve(ctx.zstd_level());
+        if self.bytes + chunk.bytes.capacity() + reserve > WINDOW_BYTES
+            || self.items.len() == MAX_UPLOAD_ENTRIES
+        {
             self.flush(ctx, path)?;
         }
-        self.bytes += chunk.bytes.len();
+        self.bytes += chunk.bytes.capacity();
         if let Some(observe) = &self.observe {
-            observe(self.bytes + SCRATCH);
+            (observe.payload)(self.bytes + SCRATCH + reserve);
         }
         self.items.push(Item {
             id: chunk.id,
+            size: chunk.bytes.len(),
             bytes: Arc::new(chunk.bytes),
         });
         Ok(())
@@ -102,6 +115,16 @@ impl Window {
             items.retain(|item| missing.contains(&item.id));
             if items.is_empty() {
                 return Ok(());
+            }
+            if attempt == 0 && ctx.zstd_level() != 0 {
+                for item in &mut items {
+                    let bytes = Arc::get_mut(&mut item.bytes).expect("before first send");
+                    *bytes = self.arena.select(
+                        std::mem::take(bytes),
+                        ctx.zstd_level(),
+                        self.observe.as_ref(),
+                    );
+                }
             }
             let retry = upload(ctx, path, &mut items)?;
             let Some((why, delay)) = retry else {
@@ -162,7 +185,7 @@ fn upload(
     let route = Route::Chunks;
     let mut body = ChunkBody::new();
     for item in &*items {
-        body.push(item.id, item.bytes.len())
+        body.push_wire(item.id, item.size, item.bytes.len())
             .expect("bounded window");
     }
     let header = body.header().expect("nonempty window");

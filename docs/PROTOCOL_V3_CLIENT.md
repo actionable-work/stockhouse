@@ -63,3 +63,31 @@ On v3 transfer 429 responses the uploader halves new transfer concurrency
 for 60 seconds, with a minimum of one slot. Running transfers continue.
 Busy and unavailable delays honor Retry-After up to backoff_max_secs.
 Small batches retain their status reconciliation on the next due pass.
+
+## Negotiated zstd
+
+The CLI reads `zstd_level` in the uploader TOML server backend. NixOS
+exposes `services.stockhouse.uploader.zstdLevel`. Both default to 3.
+Set 0 to disable compression or choose 1 through 19. Higher levels may
+increase CPU time. At level 19, expect roughly 2–4 MB/s and 20 MiB of
+codec memory per active slot. The client requires a v3 zstd offer even in pinned v3.
+
+After presence filtering or whole-NAR verification, each transfer slot
+tries one independent frame per eligible entry. The pinned `zstd-sys`
+binding provides a static context with a 1 MiB window and a 32 MiB
+workspace ceiling. Each slot reuses its arena across entries and windows. A candidate must fit in one byte less than the input.
+Admission reserves 1 MiB for it inside each existing payload budget.
+Framing counts the actual transmitted bytes. Upload identities and
+reported NAR sizes continue to describe decoded data.
+
+Each pass that attempts uploads logs one INFO summary. Compare `raw_bytes`
+(decoded v3 payloads) with `wire_bytes` (their transmitted sizes). Both
+include fully streamed retries and exclude headers, control requests and
+partial bodies. When compression is enabled, `raw_fallbacks` counts entries
+sent raw because encoding failed or saved no bytes. Successful root
+`nar_bytes` can differ from transfer volume because of deduplication,
+dependencies and retries.
+
+The [client policy](../.bloomery/specs/CLIENT/INGEST/design/zstd.md)
+covers CLIENT-INGEST-ZSTD-001 through 018. The loopback fixture enables
+the offer and both readers with the tenant's `control/zstd` file.

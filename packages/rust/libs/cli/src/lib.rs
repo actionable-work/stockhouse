@@ -17,6 +17,8 @@ pub const EXIT_USAGE: u8 = 2;
 const USAGE: &str = "usage: stockhouse <command>
   proxy --config <file>
   uploader --config <file> [--once]
+    Server zstd_level (0–19, default 3, 0 disables negotiated v3 compression)
+    Level 19 uses about 20 MiB per slot and processes about 2–4 MB/s per slot.
   push [PATH...] [--stdin]
   post-build-hook --queue <dir>
   status --queue <dir> | status --config <auth.toml>
@@ -44,6 +46,12 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
+    if matches!(args, [_, flag] if flag == "--help")
+        || matches!(args, [_, command, flag] if command == "uploader" && flag == "--help")
+    {
+        let _ = writeln!(out, "{USAGE}");
+        return 0;
+    }
     match args::parse(args.get(1..).unwrap_or_default()) {
         Ok(parsed) => commands::dispatch(parsed, env, out, err),
         Err(error) => {

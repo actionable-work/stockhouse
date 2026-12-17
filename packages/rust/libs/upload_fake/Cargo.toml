@@ -8,6 +8,7 @@ stockhouse-proto.workspace = true
 stockhouse-upload-fake-core.workspace = true
 stockhouse-wire-v3.workspace = true
 tokio.workspace = true
+zstd-sys.workspace = true
 
 [dev-dependencies]
 reqwest = { features = ["blocking"], workspace = true }

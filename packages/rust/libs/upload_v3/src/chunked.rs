@@ -34,8 +34,9 @@ pub(crate) fn run(
     observe: Option<PayloadObserver>,
 ) -> TransferResult {
     let mut deadline = None;
+    let mut next = Window::new(observe);
     for round in 0..2 {
-        let (request, window) = match pass(ctx, path, observe.clone()) {
+        let (request, window) = match pass(ctx, path, next) {
             Ok(pass) => pass,
             Err(PassError::Outcome(outcome)) => return outcome,
             Err(PassError::Oversized) => return ctx.send_recipe_fallback(path),
@@ -51,7 +52,7 @@ pub(crate) fn run(
             complete::Result::Missing(_) if round == 1 => {
                 return transient(path, "chunks missing after upload");
             }
-            complete::Result::Missing(_) => {}
+            complete::Result::Missing(_) => next = window.restart(),
         }
     }
     unreachable!("at most two passes")
@@ -60,7 +61,7 @@ pub(crate) fn run(
 fn pass(
     ctx: &GroupCtx<'_>,
     path: SendPath<'_>,
-    observe: Option<PayloadObserver>,
+    window: Window,
 ) -> Result<(CompleteRequest, Window), PassError> {
     let expected = ServedIntegrity {
         size: path.info.nar_size,
@@ -73,7 +74,7 @@ fn pass(
         ctx.endpoint().timeout(),
     )
     .map_err(|error| dump_failure(path, error))?;
-    let result = parse(ctx, path, &mut reader, &dump, observe);
+    let result = parse(ctx, path, &mut reader, &dump, window);
     drop(reader);
     dump.reap();
     result
@@ -91,10 +92,10 @@ fn parse(
     path: SendPath<'_>,
     reader: &mut impl Read,
     dump: &Dump,
-    observe: Option<PayloadObserver>,
+    window: Window,
 ) -> Result<(CompleteRequest, Window), PassError> {
     let mut parser = NarParser::new();
-    let mut recipe = Pass::new(ctx, path, observe);
+    let mut recipe = Pass::new(ctx, path, window);
     let mut block = vec![0; CHUNK];
     let mut invalid = false;
     loop {
@@ -139,14 +140,14 @@ struct Pass<'a> {
 }
 
 impl<'a> Pass<'a> {
-    fn new(ctx: &'a GroupCtx<'a>, path: SendPath<'a>, observe: Option<PayloadObserver>) -> Self {
+    fn new(ctx: &'a GroupCtx<'a>, path: SendPath<'a>, window: Window) -> Self {
         Self {
             ctx,
             path,
             chunker: Chunker::new(),
             builder: RecipeBuilder::new(),
             pieces: Vec::new(),
-            window: Window::new(observe),
+            window,
         }
     }
 

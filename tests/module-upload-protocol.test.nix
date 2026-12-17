@@ -14,6 +14,7 @@ args: let
 in {
   module-upload-protocol = assert hasFailure (withUpload {maxInflightNars = 0;}) "maxInflightNars";
   assert hasFailure (withUpload {maxInflightNars = 17;}) "maxInflightNars";
+  assert !(builtins.tryEval (withUpload {zstdLevel = 20;}).services.stockhouse.uploader.zstdLevel).success;
   assert !(builtins.tryEval (withUpload {protocol = "v4";}).services.stockhouse.uploader.protocol).success;
     m.check "module-upload-protocol" {
       passthru.bloomery = [
@@ -21,6 +22,8 @@ in {
         "CLIENT-INTEGRATION-MODULE-028"
       ];
       script = ''
+        grep -qx 'zstd_level = 3' ${uploaderFile}
+        grep -qx 'zstd_level = 19' ${v3}
         grep -qx 'protocol = "auto"' ${uploaderFile}
         grep -qx 'max_inflight_nars = 4' ${uploaderFile}
         grep -qx 'protocol = "v2"' ${explicit}

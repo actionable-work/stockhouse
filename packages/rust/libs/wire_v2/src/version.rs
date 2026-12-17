@@ -105,3 +105,53 @@ fn parse_versions(body: &[u8]) -> Result<Vec<u16>, ReplyError> {
     }
     Ok(versions)
 }
+
+/// Read optional capabilities only after the base classifier accepts the document.
+pub fn parse_probe_offer(
+    status: u16,
+    retry_after: Option<&str>,
+    body: &[u8],
+) -> Result<(ProbeReply, bool), ReplyError> {
+    #[derive(Deserialize)]
+    struct Extensions {
+        v3_encodings: Vec<String>,
+    }
+    let reply = parse_probe_reply(status, retry_after, body)?;
+    let zstd = status == 200
+        && matches!(&reply,ProbeReply::Offered(v) if v.contains(&3))
+        && serde_json::from_slice::<Extensions>(body)
+            .is_ok_and(|doc| doc.v3_encodings.iter().any(|s| s == "zstd"));
+    Ok((reply, zstd))
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-002"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-003"))]
+#[test]
+fn optional_offer() {
+    for (tail, expected) in [
+        ("", false),
+        (r#","v3_encodings":["Zstd"]"#, false),
+        (r#","v3_encodings":["zstd",0]"#, false),
+        (r#","v3_encodings":"zstd""#, false),
+        (r#","v3_encodings":["other","zstd","zstd"]"#, true),
+    ] {
+        let body = format!(r#"{{"versions":[1,3]{tail}}}"#);
+        assert_eq!(
+            parse_probe_offer(200, None, body.as_bytes()),
+            Ok((ProbeReply::Offered(vec![1, 3]), expected))
+        );
+    }
+    let doc = br#"{"versions":[2],"v3_encodings":["zstd"]}"#;
+    assert_eq!(
+        parse_probe_offer(200, None, doc),
+        Ok((ProbeReply::Offered(vec![2]), false))
+    );
+    assert_eq!(
+        parse_probe_offer(404, None, doc),
+        Ok((ProbeReply::Offered(vec![1]), false))
+    );
+    assert_eq!(
+        parse_probe_offer(200, None, br#"{"versions":[],"v3_encodings":["zstd"]}"#),
+        Err(ReplyError::Unexpected { status: 200 })
+    );
+}

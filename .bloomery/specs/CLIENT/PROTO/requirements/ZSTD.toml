@@ -1,0 +1,187 @@
+group = "ZSTD"
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-001"
+title = "The offer covers both routes"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a server advertises v3_encodings containing zstd"
+system = "server"
+action = "accept raw and zstd entries on both v3 framed routes"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-002"
+title = "Only selected v3 can enable encoding"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "the existing probe selects a protocol"
+system = "client"
+action = "enable zstd capability only for version 3 with an all-string v3_encodings array containing exact zstd"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-003"
+title = "Optional metadata preserves version selection"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "an encoding list is absent or malformed"
+system = "probe classifier"
+action = "preserve the base version result without granting compression"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-004"
+title = "Raw entries remain compatible"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a payload is raw"
+system = "frame renderer"
+action = "emit its unchanged base entry and payload"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-005"
+title = "Compressed entries carry wire length"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "an entry is compressed"
+system = "frame renderer"
+action = "append enc set to zstd and len equal to its single independent dictionary-free zstd frame length after the original decoded size"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-006"
+title = "Framing counts transmitted bytes"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a body is rendered"
+system = "frame renderer"
+action = "report Content-Length as four plus actual header bytes plus the sum of ordered wire slice lengths"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-007"
+title = "Encoding fields are paired"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "an extended header has an absent partner or unsupported encoding"
+system = "header parser"
+action = "return InvalidField with the entry index and missing or unsupported field"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-008"
+title = "Compressed lengths shrink"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "an integer len lies outside 1 through decoded size minus one"
+system = "header parser"
+action = "return InvalidField with the entry index and field len"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-009"
+title = "Decoded totals remain bounded"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "checked framing arithmetic overflows or either wire or decoded framing exceeds 32 MiB"
+system = "header parser"
+action = "return LengthMismatch before accepting payloads"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-010"
+title = "Decoder history is bounded"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a frame requests a window over 1 MiB"
+system = "receiver"
+action = "reject the entry before allocating that history"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-011"
+title = "Frame size claims are checked"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a frame advertises a content size"
+system = "receiver"
+action = "require equality with the declared decoded size before decoding"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-012"
+title = "Output cannot exceed the declaration"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a frame is decoded"
+system = "receiver"
+action = "limit cumulative output to the declared decoded size and reject any expansion beyond it"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-013"
+title = "A slice contains exactly one frame"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a compressed slice is received"
+system = "receiver"
+action = "require one complete valid standard dictionary-free frame consuming exactly len bytes and producing exactly the declared size"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-014"
+title = "Chunk identity survives compression"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a chunk or recipe piece is decoded"
+system = "receiver"
+action = "verify ChunkId over uncompressed bytes before granting possession"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-015"
+title = "Small NAR declarations govern verification"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a compressed small NAR is submitted"
+system = "receiver"
+action = "require the declared NarSize before decoding and verify the resulting NAR against the upload declaration before marking verified"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-016"
+title = "Bad frames fail locally"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "an eligible entry fails decoding"
+system = "receiver"
+action = "refuse that entry without storage as hash_mismatch for chunks or verification_failed for small NARs"
+
+[[requirements]]
+id = "CLIENT-PROTO-ZSTD-017"
+title = "Later entries remain aligned"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a bad frame ends decoding early"
+system = "receiver"
+action = "resume at the next declared wire boundary after draining the remaining slice"

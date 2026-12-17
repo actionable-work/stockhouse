@@ -43,7 +43,7 @@ impl Transfer for Dispatcher {
             .iter()
             .map(|_| TransferResult::Stopped)
             .collect::<Vec<_>>();
-        let mut jobs = split(paths, &mut results);
+        let mut jobs = split(paths, &mut results, ctx.zstd_level() != 0);
         schedule(ctx, paths, &mut jobs, &mut results, self.observe.as_ref());
         if !ctx.stopped() && ctx.v3_refused() {
             fallback(ctx, paths, jobs, &mut results);
@@ -52,7 +52,12 @@ impl Transfer for Dispatcher {
     }
 }
 
-fn split(paths: &[SendPath<'_>], results: &mut [TransferResult]) -> VecDeque<Job> {
+fn split(paths: &[SendPath<'_>], results: &mut [TransferResult], enabled: bool) -> VecDeque<Job> {
+    let add = if enabled {
+        SmallBatch::reserve_entry
+    } else {
+        SmallBatch::push
+    };
     let mut batch = SmallBatch::new();
     let mut indices = Vec::new();
     let mut jobs = VecDeque::new();
@@ -61,13 +66,12 @@ fn split(paths: &[SendPath<'_>], results: &mut [TransferResult]) -> VecDeque<Job
             jobs.push_back(Job::Chunked(index));
             continue;
         }
-        match batch.push(path.entry.id, path.info.nar_size as usize) {
+        match add(&mut batch, path.entry.id, path.info.nar_size as usize) {
             Ok(()) => {}
             Err(SmallPushError::BatchFull) => {
                 jobs.push_back(Job::Small(std::mem::take(&mut indices)));
                 batch = SmallBatch::new();
-                batch
-                    .push(path.entry.id, path.info.nar_size as usize)
+                add(&mut batch, path.entry.id, path.info.nar_size as usize)
                     .expect("fits in an empty batch");
             }
             Err(error) => {

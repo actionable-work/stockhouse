@@ -608,3 +608,120 @@ fn completion_missing_lists_are_bounded_and_distinct() {
         Err(ReplyError::TooLarge)
     );
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-004"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-005"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-006"))]
+#[test]
+fn mixed_offsets() {
+    let mut body = ChunkBody::new();
+    body.push(chunk(0), 1).unwrap();
+    let base = body.header().unwrap();
+    assert_eq!(
+        ChunkBody::parse_header(&base.json, None).unwrap(),
+        body.entries()
+    );
+    body.push_wire(chunk(1), 100, 3).unwrap();
+    let header = body.header().unwrap();
+    let json = format!(
+        r#"{{"version":3,"chunks":[{{"id":"{}","size":1}},{{"id":"{}","size":100,"enc":"zstd","len":3}}]}}"#,
+        chunk(0),
+        chunk(1)
+    );
+    assert_eq!(header.json, json.as_bytes());
+    assert_eq!(header.content_length, 4 + json.len() + 4);
+    assert_eq!(
+        ChunkBody::parse_header(&header.json, None),
+        Err(FrameError::Malformed)
+    );
+    assert_eq!(
+        ChunkBody::parse_with_encoding(&header.json, Some(header.content_length), true).unwrap(),
+        body.entries()
+    );
+    let mut bytes = vec![];
+    header
+        .reader(vec![Arc::new(vec![5]), Arc::new(vec![6, 7, 8])])
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert_eq!(&bytes[4 + json.len()..], &[5, 6, 7, 8]);
+    let mut batch = SmallBatch::new();
+    batch.push_wire(upload(0), 100, 99).unwrap();
+    let h = batch.header().unwrap();
+    assert_eq!(
+        h.json,
+        format!(
+            r#"{{"version":3,"nars":[{{"id":"{}","nar_size":100,"enc":"zstd","len":99}}]}}"#,
+            upload(0)
+        )
+        .as_bytes()
+    );
+    assert_eq!(h.content_length, 4 + h.json.len() + 99);
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-007"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-008"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-009"))]
+#[test]
+fn extended_fields_and_decoded_budget() {
+    let parse = |fields: &str| {
+        let json = format!(
+            r#"{{"version":3,"chunks":[{{"id":"{}","size":10,{fields}}}]}}"#,
+            chunk(1)
+        );
+        ChunkBody::parse_with_encoding(json.as_bytes(), None, true)
+    };
+    for (fields, field) in [
+        (r#""enc":"zstd""#, "len"),
+        (r#""len":4"#, "enc"),
+        (r#""enc":"raw","len":4"#, "enc"),
+    ] {
+        assert_eq!(
+            parse(fields),
+            Err(FrameError::InvalidField { index: 0, field })
+        );
+    }
+    for n in [-1, 0, 10, 11] {
+        assert_eq!(
+            parse(&format!(r#""enc":"zstd","len":{n}"#)),
+            Err(FrameError::InvalidField {
+                index: 0,
+                field: "len"
+            })
+        );
+    }
+    for value in ["true", "null", r#""3""#, "1.5", "1,\"len\":2"] {
+        assert_eq!(
+            parse(&format!(r#""enc":"zstd","len":{value}"#)),
+            Err(FrameError::Malformed)
+        );
+    }
+    let rows = (0..32)
+        .map(|i| {
+            format!(
+                r#"{{"id":"{}","size":1048576,"enc":"zstd","len":1}}"#,
+                chunk(i)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let json = format!(r#"{{"version":3,"chunks":[{rows}]}}"#);
+    assert_eq!(
+        ChunkBody::parse_with_encoding(json.as_bytes(), Some(4 + json.len() + 32), true),
+        Err(FrameError::LengthMismatch)
+    );
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-016"))]
+#[test]
+fn reserve_candidate_before_encoding() {
+    let mut batch = SmallBatch::new();
+    for i in 0..31 {
+        batch.reserve_entry(upload(i), SMALL_NAR_MAX).unwrap();
+    }
+    assert_eq!(
+        batch.reserve_entry(upload(31), 1),
+        Err(SmallPushError::BatchFull)
+    );
+    assert_eq!(batch.entries().len(), 31);
+    assert_eq!(batch.push(upload(31), 1), Ok(()));
+}

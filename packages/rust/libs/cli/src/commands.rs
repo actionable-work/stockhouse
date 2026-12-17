@@ -162,6 +162,7 @@ fn backend(
                 server.protocol,
                 usize::try_from(server.max_inflight_nars).expect("validated NAR concurrency"),
             )
+            .with_zstd_level(server.zstd_level as u8)
             .with_backoff_max(backoff_max)
             .with_retry_log(|line| {
                 let _ = writeln!(std::io::stderr(), "{line}");

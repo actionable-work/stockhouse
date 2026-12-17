@@ -14,6 +14,7 @@ crates with their own component tests.
 
 | Command | Behavior | Exit |
 | --- | --- | --- |
+| `--help` or `uploader --help` | print usage with approximate level 19 throughput and memory per slot | 0 |
 | `proxy --config <file>` | run the substitution proxy | 2 on configuration error, 1 on serve error |
 | `uploader --config <file> [--once]` | create the queue and run uploader passes (one with `--once`) | 2 on configuration error, 1 on queue error |
 | `push [PATH...] [--stdin]` | submit selected outputs | 0 on acceptance, 1 on input or queue failure |

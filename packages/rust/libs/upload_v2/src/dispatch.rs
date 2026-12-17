@@ -17,6 +17,7 @@ pub struct ServerBackend {
     pub(crate) v1: ServerUploader,
     pub(crate) negotiator: Negotiator,
     pub(crate) mode: ProtocolMode,
+    zstd_level: u8,
     v3: Option<Box<dyn Transfer>>,
     pub(crate) retry_log: Option<fn(&str)>,
     pub(crate) cooldown: std::sync::Mutex<Duration>,
@@ -34,6 +35,7 @@ impl ServerBackend {
             v1,
             negotiator: Negotiator::for_v2(protocol),
             mode: protocol,
+            zstd_level: 3,
             v3: None,
             retry_log: None,
             cooldown: Default::default(),
@@ -73,6 +75,11 @@ impl ServerBackend {
         }
     }
 
+    pub fn with_zstd_level(mut self, level: u8) -> Self {
+        self.zstd_level = level;
+        self
+    }
+
     /// Provides a transfer engine for protocol v3 selections.
     pub fn with_v3(mut self, engine: impl Transfer + 'static) -> Self {
         self.negotiator = Negotiator::new(self.mode);
@@ -110,15 +117,16 @@ impl Uploader for ServerBackend {
         }
         match self
             .negotiator
-            .version(self.v1.endpoint(), self.clock.now())
+            .selection(self.v1.endpoint(), self.clock.now())
         {
-            Ok(1) => self.v1.upload_observed(jobs, report),
-            Ok(2) => self.grouped(jobs, &V2Transfer, report, start),
-            Ok(3) => self.grouped(
+            Ok((1, _)) => self.v1.upload_observed(jobs, report),
+            Ok((2, _)) => self.grouped(jobs, &V2Transfer, report, start, 0),
+            Ok((3, zstd)) => self.grouped(
                 jobs,
                 self.v3.as_deref().expect("v3 has its transfer engine"),
                 report,
                 start,
+                if zstd { self.zstd_level } else { 0 },
             ),
             Ok(_) => unreachable!("the negotiator only selects implemented versions"),
             Err(error) => {
@@ -173,8 +181,9 @@ impl ServerBackend {
         engine: &dyn Transfer,
         report: &mut UploadReport,
         start: Duration,
+        level: u8,
     ) -> Vec<UploadOutcome> {
-        let auth = CallAuth::new(start);
+        let auth = CallAuth::new(start, level);
         let mut known = Known::default();
         let mut outcomes = vec![None; jobs.len()];
         let mut plan = GroupJobs::default();

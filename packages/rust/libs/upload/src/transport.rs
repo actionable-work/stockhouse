@@ -5,7 +5,7 @@ use std::{fmt, io::Read};
 use stockhouse_wire::ReplyError;
 use stockhouse_wire_v2::{
     BatchKind, BatchReply, EntryKey, MAX_BATCH_REPLY, MAX_PROBE_REPLY, ProbeReply,
-    parse_batch_reply, parse_probe_reply,
+    parse_batch_reply, parse_probe_offer,
 };
 
 /// A v2 HTTP exchange that did not produce a classified reply.
@@ -29,8 +29,8 @@ impl ServerEndpoint {
     pub(crate) fn probe_reply(
         &self,
         request: RequestBuilder,
-    ) -> Result<ProbeReply, RequestFailure> {
-        read_v2(request, MAX_PROBE_REPLY, true, parse_probe_reply)
+    ) -> Result<(ProbeReply, bool), RequestFailure> {
+        read_v2(request, MAX_PROBE_REPLY, true, parse_probe_offer)
     }
 
     /// Sends a v2 batch request and checks all replies against the sent entry keys.

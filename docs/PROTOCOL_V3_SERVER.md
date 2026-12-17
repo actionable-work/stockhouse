@@ -102,3 +102,17 @@ crate (with a thin binary for the VM stories) that implements these rules
 from the specs, including two tenants. It claims nothing about any real
 server. End-to-end v3 evidence against a real server is deferred to that
 server's own drill.
+
+## Optional zstd extension
+
+Implement [CLIENT-PROTO-ZSTD-001 through 017](../.bloomery/specs/CLIENT/PROTO/design/zstd.md)
+on both framed routes before adding `"v3_encodings":["zstd"]` to the
+probe document. Raw entries remain valid. Compressed entries append
+`"enc":"zstd"` and a positive integer `len` smaller than the decoded size.
+Count the header and payloads against 32 MiB for both representations.
+Validate a single dictionary-free frame with a window at most 1 MiB.
+Check identities on decoded bytes. Refuse bad entries with
+`hash_mismatch` or `verification_failed` and resume at the next wire
+boundary. Withdraw the offer and drain cached selections and outstanding
+groups before removing support. Reconcile the public vectors against
+the server implementation before rollout.

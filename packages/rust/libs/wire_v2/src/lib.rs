@@ -23,8 +23,8 @@ pub use reply::{
     parse_retry_after,
 };
 pub use version::{
-    MAX_PROBE_REPLY, ProbeReply, ProtocolMode, VersionError, WIRE_VERSIONS, parse_probe_reply,
-    select_version,
+    MAX_PROBE_REPLY, ProbeReply, ProtocolMode, VersionError, WIRE_VERSIONS, parse_probe_offer,
+    parse_probe_reply, select_version,
 };
 
 const VERSION: u64 = 2;

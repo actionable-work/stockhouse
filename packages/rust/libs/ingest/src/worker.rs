@@ -97,13 +97,11 @@ impl<'a> Worker<'a> {
                 }
             }
         }
-        if report.uploaded > 0 {
-            let _ = writeln!(
-                log,
-                "stockhouse-uploader: INFO uploaded={} nar_bytes={bytes} unknown_sizes={unknown}",
-                report.uploaded
-            );
-        }
+        let _ = writeln!(
+            log,
+            "stockhouse-uploader: INFO uploaded={} nar_bytes={bytes} unknown_sizes={unknown} raw_bytes={} wire_bytes={} raw_fallbacks={}",
+            report.uploaded, details.raw_bytes, details.wire_bytes, details.raw_fallbacks
+        );
         Ok(report)
     }
 

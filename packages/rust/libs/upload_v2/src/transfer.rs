@@ -22,6 +22,7 @@ struct Stop {
 
 #[derive(Default)]
 pub(crate) struct CallAuth {
+    zstd_level: u8,
     pub(crate) report: Mutex<UploadReport>,
     pub(crate) paths: Mutex<std::collections::HashMap<StorePath, Observation>>,
     start: std::time::Duration,
@@ -30,9 +31,10 @@ pub(crate) struct CallAuth {
 }
 
 impl CallAuth {
-    pub(crate) fn new(start: std::time::Duration) -> Self {
+    pub(crate) fn new(start: std::time::Duration, zstd_level: u8) -> Self {
         Self {
             start,
+            zstd_level,
             ..Self::default()
         }
     }
@@ -148,6 +150,19 @@ pub struct GroupCtx<'a> {
 }
 
 impl GroupCtx<'_> {
+    pub fn zstd_level(&self) -> u8 {
+        self.auth.zstd_level
+    }
+
+    pub fn record_frame(&self, raw: usize, wire: usize, raw_entries: usize) {
+        let mut report = self.auth.report.lock().expect("report");
+        report.raw_bytes += raw as u64;
+        report.wire_bytes += wire as u64;
+        if self.zstd_level() != 0 {
+            report.raw_fallbacks += raw_entries as u64;
+        }
+    }
+
     pub fn endpoint(&self) -> &ServerEndpoint {
         self.backend.v1.endpoint()
     }

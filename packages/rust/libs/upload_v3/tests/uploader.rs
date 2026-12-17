@@ -1383,6 +1383,7 @@ fn pass(backend: &ServerBackend, store: &Store) -> String {
 #[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-012"))]
 #[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-015"))]
 #[test]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-018"))]
 fn retry_warnings_and_success_volume_survive_recovery() {
     let mut store = Store::new();
     let root = path(&mut store, "recover", MIB);
@@ -1406,10 +1407,20 @@ fn retry_warnings_and_success_volume_survive_recovery() {
     assert_eq!(*time.delays.lock().unwrap(), [74, 90]);
     let hash = root.hash();
     let size = archive(&vec![0; MIB]).len();
+    let raw: usize = server
+        .requests()
+        .iter()
+        .filter(|r| r.rel() == "v3/chunks")
+        .map(|r| {
+            let b = r.body.as_ref().unwrap();
+            b.len() - 4 - header(b).len()
+        })
+        .sum();
+    assert!(raw > 0);
     assert_eq!(
         log,
         format!(
-            "stockhouse-uploader: WARN hash={hash} route=POST v3 complete status=429 attempt=1 retry_secs=74\nstockhouse-uploader: WARN hash={hash} route=POST v3 complete status=503 attempt=2 retry_secs=90\nstockhouse-uploader: INFO uploaded=1 nar_bytes={size} unknown_sizes=0\n"
+            "stockhouse-uploader: WARN hash={hash} route=POST v3 complete status=429 attempt=1 retry_secs=74\nstockhouse-uploader: WARN hash={hash} route=POST v3 complete status=503 attempt=2 retry_secs=90\nstockhouse-uploader: INFO uploaded=1 nar_bytes={size} unknown_sizes=0 raw_bytes={raw} wire_bytes={raw} raw_fallbacks=0\n"
         )
     );
 }
@@ -1451,7 +1462,7 @@ fn small_batch_hints_survive_the_pass_and_throttle_new_dispatch() {
         assert_eq!(
             log,
             format!(
-                "stockhouse-uploader: WARN hash={} route=POST v3 nars status={status} class=uncertain attempt=1 retry_secs={expected}\n",
+                "stockhouse-uploader: WARN hash={} route=POST v3 nars status={status} class=uncertain attempt=1 retry_secs={expected}\nstockhouse-uploader: INFO uploaded=0 nar_bytes=0 unknown_sizes=0 raw_bytes=120 wire_bytes=120 raw_fallbacks=0\n",
                 root.hash()
             )
         );
@@ -1484,7 +1495,7 @@ fn throttled_small_batch_does_not_delay_a_sibling_chunk_retry() {
     let time = Time::default();
     let backend = time.engine(&store, &server.base(), ProtocolMode::V3, 2, 10);
     let log = pass(&backend, &store);
-    assert_eq!(log.lines().count(), 2);
+    assert_eq!(log.lines().count(), 3);
     assert!(log.contains(&format!(
         "WARN hash={} route=POST v3 chunks status=400 class=transient attempt=1 retry_secs=2",
         large.hash()
@@ -1513,8 +1524,8 @@ fn final_hint_starts_when_the_last_query_fails() {
     let backend = time.engine(&store, &server.base(), ProtocolMode::V3, 1, 10);
     let log = pass(&backend, &store);
     assert_eq!(*time.delays.lock().unwrap(), [45, 45]);
-    assert_eq!(log.lines().count(), 3);
-    assert!(log.ends_with("status=429 class=transient attempt=1 retry_secs=45\n"));
+    assert_eq!(log.lines().count(), 4);
+    assert!(log.ends_with("status=429 class=transient attempt=1 retry_secs=45\nstockhouse-uploader: INFO uploaded=0 nar_bytes=0 unknown_sizes=0 raw_bytes=0 wire_bytes=0 raw_fallbacks=0\n"));
     let file = queue
         .root()
         .join("pending")
@@ -1522,4 +1533,256 @@ fn final_hint_starts_when_the_last_query_fails() {
     let record = stockhouse_ingest::Record::from_json(&fs::read(file).unwrap()).unwrap();
     assert_eq!(record.next_attempt_at, 235);
     assert_eq!(backend.effective_inflight(), 1);
+}
+
+fn offered() -> Action {
+    reply(200, json!({"versions":[1,2,3],"v3_encodings":["zstd"]}))
+}
+
+fn header(bytes: &[u8]) -> &[u8] {
+    let h = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+    &bytes[4..4 + h]
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-002"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-006"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-008"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-015"))]
+#[test]
+fn negotiated_small_only_after_verification() {
+    for (mode, offer, level) in [
+        (ProtocolMode::V3, false, 19),
+        (ProtocolMode::Auto, true, 0),
+        (ProtocolMode::Auto, true, 3),
+        (ProtocolMode::V3, true, 19),
+    ] {
+        let mut store = Store::new();
+        let nar = archive(&[0; 4096]);
+        let valid = store.add_bytes("valid", &[], nar.clone());
+        let bad = path(&mut store, "bad", 300);
+        fs::write(store.dir.join("nar").join(bad.hash().as_str()), "wrong").unwrap();
+        let server = stub(move |r| {
+            let body = r.body.as_deref()?;
+            match r.rel() {
+                "protocol" if offer => Some(offered()),
+                "v3/nars" => {
+                    let rows =
+                        SmallBatch::parse_with_encoding(header(body), Some(body.len()), offer)
+                            .unwrap();
+                    assert_eq!(rows.len(), 1);
+                    Some(echo([rows[0].id.to_string()], "verified"))
+                }
+                _ => None,
+            }
+        });
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let backend = Time::default()
+            .engine(&store, &server.base(), mode, 1, 10)
+            .with_zstd_level(level)
+            .with_observers(
+                Arc::new(|n| assert!(n <= 32 * MIB)),
+                Arc::new(move |effort, n| {
+                    assert_eq!((effort, n), (level, 4208));
+                    observed.fetch_add(1, Ordering::SeqCst);
+                }),
+            );
+        let jobs = [&valid, &bad].map(|p| job(&store.queue(), p));
+        let mut report = stockhouse_ingest::UploadReport::default();
+        assert_eq!(
+            backend.upload_observed(&jobs, &mut report),
+            [
+                UploadOutcome::Uploaded,
+                UploadOutcome::Rejected(format!("{bad}: local NAR does not match its NarHash"))
+            ]
+        );
+        let enabled = offer && level > 0;
+        assert_eq!(calls.load(Ordering::SeqCst), usize::from(enabled));
+        assert_eq!(count(&server, "protocol"), 1);
+        let requests = server.requests();
+        let body = requests
+            .iter()
+            .find(|r| r.rel() == "v3/nars")
+            .unwrap()
+            .body
+            .as_deref()
+            .unwrap();
+        let payload = &body[4 + header(body).len()..];
+        assert_eq!(report.raw_bytes, nar.len() as u64);
+        assert_eq!(report.wire_bytes, payload.len() as u64);
+        assert_eq!(report.raw_fallbacks, 0);
+        if enabled {
+            assert!(payload.len() < nar.len());
+        } else {
+            assert_eq!(payload, nar);
+            SmallBatch::parse_header(header(body), Some(body.len())).unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(store.dir.join("args"))
+                .unwrap()
+                .lines()
+                .filter(|l| l.contains("dump-path"))
+                .count(),
+            2
+        );
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-007"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-011"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-013"))]
+#[test]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-017"))]
+fn missing_distinct_chunks_and_recipe_reuse_frames() {
+    let mut store = Store::new();
+    let path = store.add_bytes("repeat", &[], archive(&vec![0; 3 * MIB + 100]));
+    let attempts = AtomicUsize::new(0);
+    let server = stub(move |r| {
+        let body = r.body.as_deref()?;
+        match r.rel() {
+            "protocol" => Some(offered()),
+            "v3/chunks/missing" => {
+                let query = ChunkQuery::parse(body).unwrap();
+                let entries = query.entries();
+                // Only the two retained missing entries are queried again.
+                let missing = if attempts.load(Ordering::SeqCst) == 0 {
+                    assert_eq!(entries.len(), 3);
+                    [entries[0], entries[2]]
+                } else {
+                    assert_eq!(entries.len(), 2);
+                    [entries[0], entries[1]]
+                };
+                Some(reply(
+                    200,
+                    json!({"missing":missing.map(|id|id.to_string())}),
+                ))
+            }
+            "v3/chunks" => {
+                if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Some(Action::Close);
+                }
+                let rows =
+                    ChunkBody::parse_with_encoding(header(body), Some(body.len()), true).unwrap();
+                assert_eq!(rows.len(), 2);
+                assert!(rows.iter().all(|r| r.wire_size < r.size));
+                Some(echo(rows.iter().map(|r| r.id.to_string()), "stored"))
+            }
+            _ => None,
+        }
+    });
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    let backend = Time::default()
+        .engine(&store, &server.base(), ProtocolMode::Auto, 1, 10)
+        .with_observers(
+            Arc::new(|n| assert!(n <= 18 * MIB)),
+            Arc::new(move |level, _| {
+                assert_eq!(level, 3);
+                observed.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+    let mut report = stockhouse_ingest::UploadReport::default();
+    assert_eq!(
+        backend.upload_observed(&[job(&store.queue(), &path)], &mut report),
+        [UploadOutcome::Uploaded]
+    );
+    let requests = server.requests();
+    let bodies = requests
+        .iter()
+        .filter(|r| r.rel() == "v3/chunks")
+        .map(|r| r.body.as_ref().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0], bodies[1]);
+    let body = bodies[0];
+    let rows = ChunkBody::parse_with_encoding(header(body), Some(body.len()), true).unwrap();
+    assert_eq!(
+        report.raw_bytes,
+        2 * rows.iter().map(|r| r.size as u64).sum::<u64>()
+    );
+    assert_eq!(
+        report.wire_bytes,
+        2 * (body.len() - 4 - header(body).len()) as u64
+    );
+    assert_eq!(report.raw_fallbacks, 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(count(&server, "protocol"), 1);
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-012"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-013"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-014"))]
+#[test]
+fn negotiated_slots_publish_through_verifying_fake() {
+    let root = temp_dir();
+    let tokens = [root.join("one"), root.join("two")];
+    fs::write(&tokens[0], TOKEN).unwrap();
+    fs::write(&tokens[1], "synthetic-other-token").unwrap();
+    let fake = stockhouse_upload_fake::FakeServer::start(&root, tokens).unwrap();
+    fs::write(root.join("control/zstd"), "").unwrap();
+    // Match both transfer slots so the fake clock cannot exhaust retries
+    // while a sibling rebuild is still running on real time.
+    fs::write(root.join("control/rebuild-concurrent"), "2").unwrap();
+    for level in [3, 19] {
+        let mut store = Store::new();
+        let paths = [MIB - 112, 2 * MIB, 3 * MIB]
+            .map(|n| store.add_bytes(&format!("level-{level}-{n}"), &[], archive(&vec![level; n])));
+        let jobs = paths.each_ref().map(|p| job(&store.queue(), p));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let seen = peak.clone();
+        let active = AtomicUsize::new(0);
+        let backend = Time::default()
+            .engine(&store, &fake.base(1), ProtocolMode::Auto, 2, 20)
+            .with_zstd_level(level)
+            .with_observers(
+                Arc::new(|bytes| assert!(bytes <= 18 * MIB)),
+                Arc::new(move |effort, n| {
+                    assert_eq!(level, effort);
+                    assert!(n <= MIB);
+                    let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    seen.fetch_max(current, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(15));
+                    active.fetch_sub(1, Ordering::SeqCst);
+                }),
+            );
+        assert_eq!(
+            backend.upload_batch(&jobs),
+            vec![UploadOutcome::Uploaded; 3]
+        );
+        assert!((1..=2).contains(&peak.load(Ordering::SeqCst)));
+    }
+    let log = fs::read_to_string(root.join("requests.log")).unwrap();
+    for route in ["v3/nars", "v3/chunks"] {
+        let prefix = format!("POST {route} - 200 bytes=");
+        let sizes = log
+            .lines()
+            .filter_map(|l| l.strip_prefix(&prefix))
+            .map(|s| {
+                s.split_whitespace()
+                    .next()
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert!(!sizes.is_empty());
+        assert!(sizes.iter().all(|&n| n < 4096), "{sizes:?}");
+    }
+    drop(fake);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-017"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-018"))]
+#[test]
+fn raw_fallback_is_visible_in_pass_summary() {
+    let mut store = Store::new();
+    let root = store.add_bytes("tiny", &[], vec![1, 2]);
+    job(&store.queue(), &root);
+    let server = stub(|r| (r.rel() == "protocol" && r.body.is_some()).then(offered));
+    let backend = Time::default().engine(&store, &server.base(), ProtocolMode::Auto, 1, 10);
+    assert_eq!(
+        pass(&backend, &store),
+        "stockhouse-uploader: INFO uploaded=1 nar_bytes=2 unknown_sizes=0 raw_bytes=2 wire_bytes=2 raw_fallbacks=1\n"
+    );
 }

@@ -81,6 +81,8 @@ pub type SmallBatch = Frame<UploadId>;
 pub struct FrameEntry<I> {
     pub id: I,
     pub size: usize,
+    /// Strictly smaller than size only for a zstd frame.
+    pub wire_size: usize,
 }
 
 /// Header model. Payloads stay in the caller's buffers until streamed.
@@ -90,6 +92,8 @@ pub struct Frame<I> {
     seen: HashSet<I>,
     header_len: usize,
     payload_len: usize,
+    decoded: usize,
+    reserved: usize,
 }
 
 impl<I: FrameId> Default for Frame<I> {
@@ -99,6 +103,8 @@ impl<I: FrameId> Default for Frame<I> {
             seen: HashSet::new(),
             header_len: br#"{"version":3,"":[]}"#.len() + I::ARRAY.len(),
             payload_len: 0,
+            decoded: 0,
+            reserved: 0,
         }
     }
 }
@@ -117,28 +123,55 @@ impl<I: FrameId> Frame<I> {
     }
 
     pub fn push(&mut self, id: I, size: usize) -> Result<(), PushError> {
+        self.push_wire(id, size, size)
+    }
+
+    /// Plan a raw batch with room for one candidate and maximal encoding fields.
+    pub fn reserve_entry(&mut self, id: I, size: usize) -> Result<(), PushError> {
+        let extra = encoding_len(size.saturating_sub(1).min(I::MAX_SIZE));
+        if self.decoded.saturating_add(size) > MAX_V3_BODY - I::MAX_SIZE {
+            return Err(PushError::BatchFull);
+        }
+        self.reserved += extra;
+        let result = self.push(id, size);
+        if result.is_err() {
+            self.reserved -= extra;
+        }
+        result
+    }
+
+    pub fn push_wire(&mut self, id: I, size: usize, wire_size: usize) -> Result<(), PushError> {
         if self.seen.contains(&id) {
             return Err(PushError::Duplicate);
         }
-        if !(1..=I::MAX_SIZE).contains(&size) {
+        if !(1..=I::MAX_SIZE).contains(&size) || !(1..=size).contains(&wire_size) {
             return Err(PushError::InvalidSize);
         }
-        let extra = br#"{"id":"","":}"#.len()
+        let extra = if wire_size < size {
+            encoding_len(wire_size)
+        } else {
+            0
+        } + br#"{"id":"","":}"#.len()
             + I::WIDTH
             + I::SIZE.len()
             + size.ilog10() as usize
             + 1
             + usize::from(!self.entries.is_empty());
         if self.entries.len() == I::MAX_ENTRIES
-            || self.header_len + extra > I::MAX_HEADER
-            || self.content_length() + extra + size > MAX_V3_BODY
+            || self.header_len + self.reserved + extra > I::MAX_HEADER
+            || 4 + self.header_len + self.reserved + self.decoded + extra + size > MAX_V3_BODY
         {
             return Err(PushError::BatchFull);
         }
         self.header_len += extra;
-        self.payload_len += size;
+        self.payload_len += wire_size;
+        self.decoded += size;
         self.seen.insert(id);
-        self.entries.push(FrameEntry { id, size });
+        self.entries.push(FrameEntry {
+            id,
+            size,
+            wire_size,
+        });
         Ok(())
     }
 
@@ -153,18 +186,30 @@ impl<I: FrameId> Frame<I> {
             }
             write!(
                 json,
-                r#"{{"id":"{}","{}":{}}}"#,
+                r#"{{"id":"{}","{}":{}"#,
                 entry.id,
                 I::SIZE,
                 entry.size
             )
             .expect("write to string");
+            if entry.wire_size < entry.size {
+                write!(json, r#","enc":"zstd","len":{}"#, entry.wire_size)
+                    .expect("write to string");
+            }
+            json.push('}');
         }
         json.push_str("]}");
         debug_assert_eq!(json.len(), self.header_len);
         Ok(FramedHeader {
             json: json.into_bytes(),
             content_length: self.content_length(),
+            raw_bytes: self.decoded,
+            wire_bytes: self.payload_len,
+            raw_entries: self
+                .entries
+                .iter()
+                .filter(|e| e.size == e.wire_size)
+                .count(),
         })
     }
 
@@ -174,12 +219,19 @@ impl<I: FrameId> Frame<I> {
         json: &[u8],
         content_length: Option<usize>,
     ) -> Result<Vec<FrameEntry<I>>, FrameError> {
+        Self::parse_with_encoding(json, content_length, false)
+    }
+    pub fn parse_with_encoding(
+        json: &[u8],
+        content_length: Option<usize>,
+        enabled: bool,
+    ) -> Result<Vec<FrameEntry<I>>, FrameError> {
         if json.len() > I::MAX_HEADER {
             return Err(FrameError::TooLarge);
         }
         let Object(header): Object<RawHeader> =
             serde_json::from_slice(json).map_err(|_| FrameError::Malformed)?;
-        let entries = header.entries::<I>()?;
+        let entries = header.entries::<I>(enabled)?;
         let rows = entries
             .into_iter()
             .enumerate()
@@ -201,19 +253,25 @@ struct RawHeader {
 }
 
 impl RawHeader {
-    fn entries<I: FrameId>(self) -> Result<Vec<Object<RawEntry>>, FrameError> {
+    fn entries<I: FrameId>(self, enabled: bool) -> Result<Vec<Object<RawEntry>>, FrameError> {
         let entries = match (I::ARRAY, self.chunks, self.nars) {
             ("chunks", Some(entries), None) | ("nars", None, Some(entries)) => entries,
             _ => return Err(FrameError::Malformed),
         };
-        let wrong_size_key = |Object(row): &Object<RawEntry>| {
+        let malformed_entry = |Object(row): &Object<RawEntry>| {
+            if row.len.as_ref().is_some_and(serde_json::Number::is_f64) {
+                return true;
+            }
+            if !enabled && (row.enc.is_some() || row.len.is_some()) {
+                return true;
+            }
             if I::SIZE == "size" {
                 row.nar_size.is_some()
             } else {
                 row.size.is_some()
             }
         };
-        if entries.iter().any(wrong_size_key) {
+        if entries.iter().any(malformed_entry) {
             return Err(FrameError::Malformed);
         }
         if self.version != VERSION {
@@ -229,11 +287,36 @@ impl RawHeader {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEntry {
+    #[serde(default, deserialize_with = "present")]
+    enc: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    len: Option<serde_json::Number>,
     id: Value,
     #[serde(default, deserialize_with = "present")]
     size: Option<Value>,
     #[serde(default, deserialize_with = "present")]
     nar_size: Option<Value>,
+}
+
+fn encoding_len(len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    br#","enc":"zstd","len":"#.len() + len.ilog10() as usize + 1
+}
+
+fn wire_size(row: &RawEntry, index: usize, size: usize) -> Result<usize, FrameError> {
+    let invalid = |field| FrameError::InvalidField { index, field };
+    match (row.enc.as_deref(), &row.len) {
+        (None, None) => Ok(size),
+        (Some("zstd"), Some(n)) => n
+            .as_u64()
+            .filter(|n| (1..size as u64).contains(n))
+            .map(|n| n as usize)
+            .ok_or_else(|| invalid("len")),
+        (Some("zstd"), _) => Err(invalid("len")),
+        _ => Err(invalid("enc")),
+    }
 }
 
 fn parse_entry<I: FrameId>(
@@ -246,7 +329,8 @@ fn parse_entry<I: FrameId>(
         .ok_or(FrameError::InvalidField { index, field: "id" })?;
     let size = row
         .size
-        .or(row.nar_size)
+        .as_ref()
+        .or(row.nar_size.as_ref())
         .and_then(|value| value.as_u64())
         .and_then(|n| usize::try_from(n).ok())
         .filter(|n| (1..=I::MAX_SIZE).contains(n))
@@ -254,7 +338,11 @@ fn parse_entry<I: FrameId>(
             index,
             field: I::SIZE,
         })?;
-    Ok(FrameEntry { id, size })
+    Ok(FrameEntry {
+        id,
+        size,
+        wire_size: wire_size(&row, index, size)?,
+    })
 }
 
 fn check_length<I: FrameId>(
@@ -264,13 +352,19 @@ fn check_length<I: FrameId>(
 ) -> Result<(), FrameError> {
     let mut seen = HashSet::new();
     let mut computed = 4 + header_len;
+    let mut decoded = computed;
     for (index, row) in rows.iter().enumerate() {
         if !seen.insert(row.id) {
             return Err(FrameError::Duplicate { index });
         }
-        computed += row.size;
+        computed = computed
+            .checked_add(row.wire_size)
+            .ok_or(FrameError::LengthMismatch)?;
+        decoded = decoded
+            .checked_add(row.size)
+            .ok_or(FrameError::LengthMismatch)?;
     }
-    if computed > MAX_V3_BODY || length.is_some_and(|n| n != computed) {
+    if decoded > MAX_V3_BODY || computed > MAX_V3_BODY || length.is_some_and(|n| n != computed) {
         return Err(FrameError::LengthMismatch);
     }
     Ok(())
@@ -280,6 +374,9 @@ fn check_length<I: FrameId>(
 pub struct FramedHeader {
     pub json: Vec<u8>,
     pub content_length: usize,
+    pub raw_bytes: usize,
+    pub wire_bytes: usize,
+    pub raw_entries: usize,
 }
 
 impl FramedHeader {

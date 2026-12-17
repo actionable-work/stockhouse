@@ -21,6 +21,7 @@ pub(crate) fn run(
     indices: Vec<usize>,
     observe: Option<&PayloadObserver>,
 ) -> Vec<(usize, TransferResult)> {
+    let mut arena = crate::encode::Arena::default();
     let mut batch = SmallBatch::new();
     let mut sent = Vec::new();
     let mut buffers = Vec::new();
@@ -30,14 +31,18 @@ pub(crate) fn run(
         let path = paths[index];
         match verified(ctx, path).and_then(|bytes| mark_sent(ctx, path).map(|()| bytes)) {
             Ok(bytes) => {
+                let size = bytes.len();
+                if let Some(observe) = observe {
+                    (observe.payload)(
+                        buffered + bytes.capacity() + crate::encode::reserve(ctx.zstd_level()),
+                    );
+                }
+                let bytes = arena.select(bytes, ctx.zstd_level(), observe);
                 batch
-                    .push(path.entry.id, bytes.len())
+                    .push_wire(path.entry.id, size, bytes.len())
                     .expect("split into a valid batch");
                 sent.push(index);
-                buffered += bytes.len();
-                if let Some(observe) = observe {
-                    observe(buffered);
-                }
+                buffered += bytes.capacity();
                 buffers.push(Arc::new(bytes));
             }
             Err(outcome) => results.push((index, outcome)),

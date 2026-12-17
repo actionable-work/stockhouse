@@ -110,6 +110,11 @@ pub(crate) fn post<'a, T>(
     let mut already_refreshed = false;
     loop {
         let reply = send(ctx, route, &payload, &secret, &classify)?;
+        if reply.sent
+            && let Payload::Frame(header, _) = &payload
+        {
+            ctx.record_frame(header.raw_bytes, header.wire_bytes, header.raw_entries);
+        }
         if reply.status == Some(429) {
             ctx.rate_limited();
         }
