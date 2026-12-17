@@ -39,10 +39,37 @@ pub enum UploadOutcome {
     Rejected(String),
 }
 
+/// Safe facts kept separate from arbitrary backend diagnostics.
+#[derive(Default, Clone, Copy)]
+pub struct Observation {
+    pub route: &'static str,
+    pub status: Option<u16>,
+    /// Earliest retry relative to batch start.
+    pub retry_floor: std::time::Duration,
+    pub nar_bytes: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct UploadReport {
+    pub jobs: std::collections::HashMap<StorePath, Observation>,
+    pub warnings: Vec<String>,
+    /// Monotonic time spent in the batch, including request-level waits.
+    pub elapsed: std::time::Duration,
+}
+
 /// An upload backend.
 pub trait Uploader {
     /// Attempts one upload.
     fn upload(&self, job: &UploadJob) -> UploadOutcome;
+
+    /// Supply structured diagnostics when supported by the backend.
+    fn upload_observed(
+        &self,
+        jobs: &[UploadJob],
+        _report: &mut UploadReport,
+    ) -> Vec<UploadOutcome> {
+        self.upload_batch(jobs)
+    }
 
     /// Attempts each job, returning one outcome per input in the same order.
     fn upload_batch(&self, jobs: &[UploadJob]) -> Vec<UploadOutcome> {

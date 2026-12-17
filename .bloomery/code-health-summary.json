@@ -56,14 +56,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/Cargo.toml",
       "name": "stockhouse-cli",
-      "overall_score": 99.09,
-      "sloc": 487,
+      "overall_score": 99.11,
+      "sloc": 494,
       "subscores": {
-        "complexity": 0.75,
+        "complexity": 0.73,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.16
+        "size": 0.17
       }
     },
     {
@@ -82,14 +82,14 @@
     {
       "manifest_path": "packages/rust/libs/ingest/Cargo.toml",
       "name": "stockhouse-ingest",
-      "overall_score": 99.66,
-      "sloc": 1374,
+      "overall_score": 99.55,
+      "sloc": 1488,
       "subscores": {
-        "complexity": 0.24,
+        "complexity": 0.27,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.1
+        "size": 0.19
       }
     },
     {
@@ -186,14 +186,14 @@
     {
       "manifest_path": "packages/rust/libs/upload/Cargo.toml",
       "name": "stockhouse-upload",
-      "overall_score": 98.74,
-      "sloc": 1537,
+      "overall_score": 98.32,
+      "sloc": 1558,
       "subscores": {
-        "complexity": 0.31,
-        "crateSize": 0.74,
+        "complexity": 0.3,
+        "crateSize": 1.16,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.21
+        "size": 0.22
       }
     },
     {
@@ -238,27 +238,27 @@
     {
       "manifest_path": "packages/rust/libs/upload_v2/Cargo.toml",
       "name": "stockhouse-upload-v2",
-      "overall_score": 99.83,
-      "sloc": 1314,
+      "overall_score": 99.58,
+      "sloc": 1500,
       "subscores": {
-        "complexity": 0.04,
+        "complexity": 0.14,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.13
+        "size": 0.28
       }
     },
     {
       "manifest_path": "packages/rust/libs/upload_v3/Cargo.toml",
       "name": "stockhouse-upload-v3",
-      "overall_score": 99.55,
-      "sloc": 996,
+      "overall_score": 99.54,
+      "sloc": 1056,
       "subscores": {
-        "complexity": 0.22,
+        "complexity": 0.24,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.22
+        "size": 0.23
       }
     },
     {
@@ -314,7 +314,7 @@
       }
     }
   ],
-  "input_digest": "5e569bd827a40bdd3ba1832db6a2540dfb8999e506d99c981cdc830bb5c3a115",
+  "input_digest": "e9f31d6fdd370b8d58d480f95a8c00559a03a88e02e850a36c01f4b3cdca672b",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -339,14 +339,14 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 24,
-    "overall_score": 99.65,
-    "sloc": 17157,
+    "overall_score": 99.58,
+    "sloc": 17545,
     "subscores": {
-      "complexity": 0.19,
-      "crateSize": 0.07,
+      "complexity": 0.2,
+      "crateSize": 0.1,
       "duplication": 0.0,
       "nesting": 0.0,
-      "size": 0.1
+      "size": 0.12
     }
   }
 }

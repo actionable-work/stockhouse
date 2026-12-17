@@ -4,7 +4,7 @@ use reqwest::{Method, header::CONTENT_TYPE};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex, mpsc};
 use stockhouse_credentials::Secret;
-use stockhouse_ingest::{Queue, RetryKind, UploadEntry, UploadOutcome};
+use stockhouse_ingest::{Observation, Queue, RetryKind, UploadEntry, UploadOutcome, UploadReport};
 use stockhouse_proto::{ServedIntegrity, StorePath, UploadId};
 use stockhouse_upload::{
     ClosureEntry, Dump, DumpFailure, RequestFailure, ServerEndpoint, classified_stream, nar_timeout,
@@ -22,11 +22,39 @@ struct Stop {
 
 #[derive(Default)]
 pub(crate) struct CallAuth {
+    pub(crate) report: Mutex<UploadReport>,
+    pub(crate) paths: Mutex<std::collections::HashMap<StorePath, Observation>>,
+    start: std::time::Duration,
     stop: Mutex<Stop>,
     invalidations: Mutex<Vec<(Secret, bool)>>,
 }
 
 impl CallAuth {
+    pub(crate) fn new(start: std::time::Duration) -> Self {
+        Self {
+            start,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn observe(
+        &self,
+        path: &StorePath,
+        route: &'static str,
+        status: Option<u16>,
+        retry_floor: std::time::Duration,
+    ) {
+        self.paths.lock().expect("observations").insert(
+            path.clone(),
+            Observation {
+                route,
+                status,
+                retry_floor,
+                nar_bytes: None,
+            },
+        );
+    }
+
     pub(crate) fn stopped(&self) -> bool {
         let stop = self.stop.lock().expect("stop lock");
         stop.withdrawn.is_some() || stop.credential_error.is_some()
@@ -61,6 +89,7 @@ impl CallAuth {
     }
 
     pub(crate) fn next_group(&self) {
+        self.paths.lock().expect("observations").clear();
         let mut stop = self.stop.lock().expect("stop lock");
         stop.credential_error = None;
         stop.narrowed = false;
@@ -136,10 +165,62 @@ impl GroupCtx<'_> {
     }
 
     pub fn monotonic_now(&self) -> std::time::Duration {
-        if self.backend.injected_time {
-            std::time::Duration::from_secs(self.backend.clock.now())
+        self.backend.elapsed()
+    }
+
+    pub fn backoff_max(&self) -> u64 {
+        self.backend.backoff_max
+    }
+
+    pub fn effective_inflight(&self) -> usize {
+        self.backend.effective_inflight()
+    }
+
+    pub fn rate_limited(&self) {
+        let mut until = self.backend.cooldown.lock().expect("cooldown");
+        *until = self
+            .monotonic_now()
+            .saturating_add(std::time::Duration::from_secs(60));
+    }
+
+    pub fn observe(
+        &self,
+        path: SendPath<'_>,
+        route: &'static str,
+        status: Option<u16>,
+        hint: Option<u32>,
+    ) {
+        let floor = hint.map_or(std::time::Duration::ZERO, |seconds| {
+            self.monotonic_now()
+                .saturating_sub(self.auth.start)
+                .saturating_add(std::time::Duration::from_secs(
+                    u64::from(seconds).min(self.backoff_max()),
+                ))
+        });
+        self.auth.observe(&path.info.path, route, status, floor);
+    }
+
+    pub fn warn_retry(&self, path: SendPath<'_>, attempt: usize, wait: std::time::Duration) {
+        let key = &path.info.path;
+        let info = self.auth.paths.lock().expect("observations")[key];
+        let status = info
+            .status
+            .map_or_else(|| "transport".into(), |n| n.to_string());
+        let warning = format!(
+            "stockhouse-uploader: WARN hash={} route={} status={status} attempt={attempt} retry_secs={}",
+            key.hash(),
+            info.route,
+            wait.as_secs()
+        );
+        if let Some(log) = self.backend.retry_log {
+            log(&warning);
         } else {
-            self.backend.started.elapsed()
+            self.auth
+                .report
+                .lock()
+                .expect("report")
+                .warnings
+                .push(warning);
         }
     }
 
@@ -293,6 +374,7 @@ fn send_once(
         },
         parse_nar_reply,
     );
+    auth.observe(&info.path, "PUT v2 nar", status, std::time::Duration::ZERO);
     if let Ok(NarReply::NotSupported) = reply {
         auth.withdraw();
     }
@@ -353,6 +435,10 @@ impl Group<'_> {
             backend: self.backend,
             auth: self.auth,
         };
+        for path in &paths {
+            self.auth
+                .observe(path, "local-nar", None, std::time::Duration::ZERO);
+        }
         let results = self.transfer_engine.run(&ctx, &jobs);
         assert_eq!(paths.len(), results.len());
         for (path, result) in paths.into_iter().zip(results) {

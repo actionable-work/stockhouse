@@ -111,12 +111,30 @@ impl Group<'_> {
                 .map(|path| EntryKey::Upload(self.entry(path).id))
                 .collect(),
         };
-        match request.send_with(
+        let result = request.send_with(
             endpoint,
             &mut secret,
             self.backend.sleep.as_ref(),
             &|sent| self.auth.invalidate(endpoint, sent),
-        ) {
+        );
+        let status = match &result {
+            Ok(BatchReply::Results(_)) => Some(200),
+            Ok(BatchReply::Refused(BatchRefusal::BadRequest)) => Some(400),
+            Ok(BatchReply::Refused(BatchRefusal::TooLarge)) => Some(413),
+            Ok(BatchReply::NotSupported) => Some(404),
+            Err(BatchFailure::Request(stockhouse_upload::RequestFailure::Reply(
+                stockhouse_wire::ReplyError::Unexpected { status },
+            ))) => Some(*status),
+            Err(BatchFailure::Unauthorized) => Some(401),
+            Err(BatchFailure::Busy) => Some(429),
+            Err(BatchFailure::Unavailable) => Some(503),
+            _ => None,
+        };
+        for path in paths {
+            self.auth
+                .observe(path, route(kind), status, std::time::Duration::ZERO);
+        }
+        match result {
             Ok(BatchReply::Results(results)) => self.results(kind, paths, results),
             Ok(BatchReply::NotSupported) => self.auth.withdraw(),
             Ok(BatchReply::Refused(refusal)) => self.refused_batch(kind, paths, refusal),

@@ -85,9 +85,13 @@ fn send(
     buffers: Vec<Arc<Vec<u8>>>,
 ) -> Vec<(usize, TransferResult)> {
     let header = batch.header().expect("nonempty small batch");
-    let attempt = post(ctx, ROUTE, Payload::Frame(&header, &buffers), |s, r, b| {
-        parse_small_reply(&batch, s, r, b)
-    });
+    let attempt = post(
+        ctx,
+        indices.iter().map(|&i| paths[i]),
+        ROUTE,
+        Payload::Frame(&header, &buffers),
+        |s, r, b| parse_small_reply(&batch, s, r, b),
+    );
     let Ok(attempt) = attempt else {
         return indices
             .into_iter()
@@ -118,8 +122,12 @@ fn send(
                     path,
                     format_args!("{}: {}", ROUTE.label(), BatchRefusalCode(*code)),
                 ),
-                Ok(BatchReply::Busy { .. }) => interrupted(path, attempt.sent, "busy"),
-                Ok(BatchReply::Unavailable { .. }) => {
+                Ok(BatchReply::Busy { retry_after }) => {
+                    ctx.observe(path, ROUTE.label(), attempt.status, *retry_after);
+                    interrupted(path, attempt.sent, "busy")
+                }
+                Ok(BatchReply::Unavailable { retry_after }) => {
+                    ctx.observe(path, ROUTE.label(), attempt.status, *retry_after);
                     interrupted(path, attempt.sent, "unavailable")
                 }
                 Err(error) => interrupted(path, attempt.sent, error),

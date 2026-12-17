@@ -1,9 +1,9 @@
-use crate::fsutil;
 use crate::queue::{Queue, QueueError, io_err};
 use crate::record::Record;
 use crate::rescan::{RescanError, rescan};
 use crate::scanner::Scanner;
 use crate::uploader::{RetryKind, UploadJob, UploadOutcome, Uploader, backoff};
+use crate::{Observation, UploadReport, fsutil};
 use std::io::{self, Write};
 use stockhouse_uploader_config::WorkerLimits;
 
@@ -52,6 +52,7 @@ impl<'a> Worker<'a> {
 
     /// Reconciles, rescans when needed, then uploads due records.
     pub fn pass(&mut self, now: u64, log: &mut dyn Write) -> Result<PassReport, QueueError> {
+        let started = std::time::Instant::now();
         let mut report = PassReport::default();
         (report.reconciled, report.quarantined) = self.reconcile()?;
         report.rescanned = self.maybe_rescan(now, log)?;
@@ -67,7 +68,13 @@ impl<'a> Worker<'a> {
                 attempts: record.attempts,
             })
             .collect();
-        let outcomes = self.uploader.upload_batch(&jobs);
+        let mut details = UploadReport::default();
+        let preparation = started.elapsed();
+        let outcomes = self.uploader.upload_observed(&jobs, &mut details);
+        let elapsed = preparation.saturating_add(details.elapsed).as_secs();
+        for warning in details.warnings {
+            let _ = writeln!(log, "{warning}");
+        }
         if outcomes.len() != jobs.len() {
             return Err(io_err("upload batch")(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -75,8 +82,27 @@ impl<'a> Worker<'a> {
             )));
         }
         report.attempted = jobs.len();
+        let (mut bytes, mut unknown) = (0u128, 0);
         for (record, outcome) in records.into_iter().zip(outcomes) {
-            report.uploaded += usize::from(self.apply(record, outcome, now)?);
+            let mut info = details.jobs.remove(&record.store_path).unwrap_or_default();
+            if !info.retry_floor.is_zero() {
+                info.retry_floor = info.retry_floor.saturating_add(preparation);
+            }
+            let delay = self.schedule(&record, &outcome, info, elapsed, log);
+            if self.persist(record, outcome, now, delay)? {
+                report.uploaded += 1;
+                match info.nar_bytes {
+                    Some(size) => bytes += u128::from(size),
+                    None => unknown += 1,
+                }
+            }
+        }
+        if report.uploaded > 0 {
+            let _ = writeln!(
+                log,
+                "stockhouse-uploader: INFO uploaded={} nar_bytes={bytes} unknown_sizes={unknown}",
+                report.uploaded
+            );
         }
         Ok(report)
     }
@@ -154,6 +180,77 @@ impl<'a> Worker<'a> {
         outcome: UploadOutcome,
         now: u64,
     ) -> Result<bool, QueueError> {
+        let delay = self.schedule(
+            &record,
+            &outcome,
+            Observation::default(),
+            0,
+            &mut io::sink(),
+        );
+        self.persist(record, outcome, now, delay)
+    }
+
+    fn schedule(
+        &self,
+        record: &Record,
+        outcome: &UploadOutcome,
+        info: Observation,
+        elapsed: u64,
+        log: &mut dyn Write,
+    ) -> u64 {
+        let attempt = record.attempts.saturating_add(1);
+        let max = self.limits.backoff_max_secs;
+        let (level, class, delay) = match outcome {
+            UploadOutcome::Uploaded => return 0,
+            UploadOutcome::Rejected(_) => ("ERROR", "rejected", None),
+            UploadOutcome::Deferred(_) => ("WARN", "deferred", Some(max)),
+            UploadOutcome::Retry(kind, _) => {
+                let wait = if *kind == RetryKind::QuotaExceeded {
+                    max
+                } else {
+                    backoff(attempt, self.limits.backoff_base_secs, max)
+                };
+                let class = match kind {
+                    RetryKind::Transient => "transient",
+                    RetryKind::Uncertain => "uncertain",
+                    RetryKind::QuotaExceeded => "quota",
+                };
+                (
+                    "WARN",
+                    class,
+                    (attempt < self.limits.max_attempts).then_some(wait),
+                )
+            }
+        };
+        let delay = delay.map(|d| d.max(info.retry_floor.as_secs()));
+        let route = if info.route.is_empty() {
+            "upload"
+        } else {
+            info.route
+        };
+        let missing = match route {
+            "upload" | "local-nar" => "none",
+            _ => "transport",
+        };
+        let status = info
+            .status
+            .map_or_else(|| missing.into(), |s| s.to_string());
+        let next = delay.map_or_else(|| "none".into(), |d| d.saturating_sub(elapsed).to_string());
+        let _ = writeln!(
+            log,
+            "stockhouse-uploader: {level} hash={} route={route} status={status} class={class} attempt={attempt} retry_secs={next}",
+            record.store_path.hash()
+        );
+        delay.unwrap_or_default()
+    }
+
+    fn persist(
+        &self,
+        record: Record,
+        outcome: UploadOutcome,
+        now: u64,
+        delay: u64,
+    ) -> Result<bool, QueueError> {
         let path = &record.store_path;
         if self.queue.is_uploaded(path) {
             fsutil::remove(&self.queue.pending_path(path)).map_err(io_err("remove pending"))?;
@@ -168,7 +265,7 @@ impl<'a> Worker<'a> {
                 )));
             }
         };
-        let (base, max) = (self.limits.backoff_base_secs, self.limits.backoff_max_secs);
+
         match outcome {
             UploadOutcome::Uploaded => return self.complete(&record, now).map(|()| true),
             UploadOutcome::Rejected(reason) => {
@@ -176,16 +273,11 @@ impl<'a> Worker<'a> {
                 return self.fail(&record).map(|()| false);
             }
             UploadOutcome::Deferred(message) => {
-                record.next_attempt_at = now.saturating_add(max);
+                record.next_attempt_at = now.saturating_add(delay);
                 record.last_error = Some(message);
             }
-            UploadOutcome::Retry(kind, message) => {
+            UploadOutcome::Retry(_, message) => {
                 record.attempts = record.attempts.saturating_add(1);
-                let delay = if kind == RetryKind::QuotaExceeded {
-                    max
-                } else {
-                    backoff(record.attempts, base, max)
-                };
                 record.next_attempt_at = now.saturating_add(delay);
                 record.last_error = Some(message);
                 if record.attempts >= self.limits.max_attempts {

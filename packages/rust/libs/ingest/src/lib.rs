@@ -27,6 +27,7 @@ pub use stockhouse_uploader_config::{
     WorkerLimits,
 };
 pub use uploader::{
-    DeferredUploader, NixCopyUploader, RetryKind, UploadJob, UploadOutcome, Uploader, backoff,
+    DeferredUploader, NixCopyUploader, Observation, RetryKind, UploadJob, UploadOutcome,
+    UploadReport, Uploader, backoff,
 };
 pub use worker::{PassReport, Worker};

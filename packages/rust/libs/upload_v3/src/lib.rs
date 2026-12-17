@@ -25,6 +25,19 @@ impl ServerBackend {
         )
     }
 
+    /// Stream request warnings before waiting on the server.
+    pub fn with_retry_log(self, log: fn(&str)) -> Self {
+        Self(self.0.with_retry_log(log))
+    }
+
+    pub fn with_backoff_max(self, seconds: u64) -> Self {
+        Self(self.0.with_backoff_max(seconds))
+    }
+
+    pub fn effective_inflight(&self) -> usize {
+        self.0.effective_inflight()
+    }
+
     /// Reports a conservative bound on live payloads in a transfer slot.
     #[doc(hidden)]
     pub fn with_payload_observer(self, observe: Arc<dyn Fn(usize) + Send + Sync>) -> Self {
@@ -46,6 +59,14 @@ impl ServerBackend {
 impl Uploader for ServerBackend {
     fn upload(&self, job: &UploadJob) -> UploadOutcome {
         self.0.upload(job)
+    }
+
+    fn upload_observed(
+        &self,
+        jobs: &[UploadJob],
+        report: &mut stockhouse_ingest::UploadReport,
+    ) -> Vec<UploadOutcome> {
+        self.0.upload_observed(jobs, report)
     }
 
     fn upload_batch(&self, jobs: &[UploadJob]) -> Vec<UploadOutcome> {

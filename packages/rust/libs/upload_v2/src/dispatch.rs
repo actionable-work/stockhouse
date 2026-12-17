@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 use stockhouse_auth::{Clock, SystemClock};
-use stockhouse_ingest::{RetryKind, UploadJob, UploadOutcome, Uploader};
+use stockhouse_ingest::{RetryKind, UploadJob, UploadOutcome, UploadReport, Uploader};
 use stockhouse_proto::StorePath;
 use stockhouse_upload::{Negotiator, ServerUploader, parse_closure, query, upload_order};
 use stockhouse_wire_v2::ProtocolMode;
@@ -18,6 +18,9 @@ pub struct ServerBackend {
     pub(crate) negotiator: Negotiator,
     pub(crate) mode: ProtocolMode,
     v3: Option<Box<dyn Transfer>>,
+    pub(crate) retry_log: Option<fn(&str)>,
+    pub(crate) cooldown: std::sync::Mutex<Duration>,
+    pub(crate) backoff_max: u64,
     pub(crate) max_inflight: usize,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) started: Instant,
@@ -32,11 +35,41 @@ impl ServerBackend {
             negotiator: Negotiator::for_v2(protocol),
             mode: protocol,
             v3: None,
+            retry_log: None,
+            cooldown: Default::default(),
+            backoff_max: 3600,
             max_inflight: max_inflight.clamp(1, 16),
             clock: Arc::new(SystemClock),
             started: Instant::now(),
             injected_time: false,
             sleep: Arc::new(std::thread::sleep),
+        }
+    }
+
+    /// Emit retry notices before sleeping instead of collecting them in the report.
+    pub fn with_retry_log(mut self, log: fn(&str)) -> Self {
+        self.retry_log = Some(log);
+        self
+    }
+
+    pub fn with_backoff_max(mut self, seconds: u64) -> Self {
+        self.backoff_max = seconds;
+        self
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        if self.injected_time {
+            Duration::from_secs(self.clock.now())
+        } else {
+            self.started.elapsed()
+        }
+    }
+
+    pub fn effective_inflight(&self) -> usize {
+        if self.elapsed() < *self.cooldown.lock().expect("cooldown") {
+            (self.max_inflight / 2).max(1)
+        } else {
+            self.max_inflight
         }
     }
 
@@ -67,6 +100,11 @@ impl Uploader for ServerBackend {
     }
 
     fn upload_batch(&self, jobs: &[UploadJob]) -> Vec<UploadOutcome> {
+        self.upload_observed(jobs, &mut UploadReport::default())
+    }
+
+    fn upload_observed(&self, jobs: &[UploadJob], report: &mut UploadReport) -> Vec<UploadOutcome> {
+        let start = self.elapsed();
         if jobs.is_empty() {
             return Vec::new();
         }
@@ -74,14 +112,36 @@ impl Uploader for ServerBackend {
             .negotiator
             .version(self.v1.endpoint(), self.clock.now())
         {
-            Ok(1) => self.v1.upload_batch(jobs),
-            Ok(2) => self.grouped(jobs, &V2Transfer),
+            Ok(1) => self.v1.upload_observed(jobs, report),
+            Ok(2) => self.grouped(jobs, &V2Transfer, report, start),
             Ok(3) => self.grouped(
                 jobs,
                 self.v3.as_deref().expect("v3 has its transfer engine"),
+                report,
+                start,
             ),
             Ok(_) => unreachable!("the negotiator only selects implemented versions"),
             Err(error) => {
+                use stockhouse_upload::NegotiationFailure;
+                let status = match error {
+                    NegotiationFailure::Busy(_) => Some(429),
+                    NegotiationFailure::Unavailable(_) => Some(503),
+                    NegotiationFailure::Request(stockhouse_upload::RequestFailure::Reply(
+                        stockhouse_wire::ReplyError::Unexpected { status },
+                    )) => Some(status),
+                    NegotiationFailure::Unauthorized => Some(401),
+                    _ => None,
+                };
+                for job in jobs {
+                    report.jobs.insert(
+                        job.store_path.clone(),
+                        stockhouse_ingest::Observation {
+                            route: "GET protocol",
+                            status,
+                            ..Default::default()
+                        },
+                    );
+                }
                 let outcome = if error.is_credential_error() {
                     UploadOutcome::Deferred(error.to_string())
                 } else {
@@ -107,8 +167,14 @@ impl ServerBackend {
         Ok(closure)
     }
 
-    fn grouped(&self, jobs: &[UploadJob], engine: &dyn Transfer) -> Vec<UploadOutcome> {
-        let auth = CallAuth::default();
+    fn grouped(
+        &self,
+        jobs: &[UploadJob],
+        engine: &dyn Transfer,
+        report: &mut UploadReport,
+        start: Duration,
+    ) -> Vec<UploadOutcome> {
+        let auth = CallAuth::new(start);
         let mut known = Known::default();
         let mut outcomes = vec![None; jobs.len()];
         let mut plan = GroupJobs::default();
@@ -142,7 +208,10 @@ impl ServerBackend {
         if auth.withdrawn().is_some() {
             self.negotiator.forget();
         }
-        self.finish(jobs, outcomes, auth.withdrawn().unwrap_or(2))
+        let version = auth.withdrawn().unwrap_or(2);
+        *report = auth.report.into_inner().expect("report");
+        report.elapsed = self.elapsed().saturating_sub(start);
+        self.finish(jobs, outcomes, version)
     }
 
     fn run_group(
@@ -159,7 +228,9 @@ impl ServerBackend {
                 group.transfer_engine = engine;
                 group.run();
                 for job in jobs {
-                    outcomes[job.index] = Some(group.outcome(&job));
+                    let outcome = group.outcome(&job);
+                    group.observe_job(&job, &outcome);
+                    outcomes[job.index] = Some(outcome);
                 }
             }
             Err(error) => {

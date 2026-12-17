@@ -99,8 +99,9 @@ pub(crate) enum PostStop {
     Deadline,
 }
 
-pub(crate) fn post<T>(
+pub(crate) fn post<'a, T>(
     ctx: &GroupCtx<'_>,
+    paths: impl Iterator<Item = SendPath<'a>> + Clone,
     route: Route,
     payload: Payload<'_>,
     classify: impl Fn(u16, Option<&str>, &[u8]) -> Result<T, ReplyError>,
@@ -109,8 +110,17 @@ pub(crate) fn post<T>(
     let mut already_refreshed = false;
     loop {
         let reply = send(ctx, route, &payload, &secret, &classify)?;
+        if reply.status == Some(429) {
+            ctx.rate_limited();
+        }
+        for path in paths.clone() {
+            ctx.observe(path, route.label(), reply.status, None);
+        }
         if reply.status != Some(401) || already_refreshed || !ctx.invalidate(&secret) {
             return Ok(reply);
+        }
+        for path in paths.clone() {
+            ctx.warn_retry(path, 1, Duration::ZERO);
         }
         already_refreshed = true;
         secret = ctx.credential().ok_or(PostStop::CallStopped)?;
@@ -191,6 +201,6 @@ fn request_timeout(ctx: &GroupCtx<'_>, route: Route, bytes: usize) -> Result<Dur
     }
 }
 
-pub(crate) fn wait(attempt: usize, retry_after: Option<u32>) -> Duration {
-    Duration::from_secs(u64::from(retry_after.map_or(2 << attempt, |n| n.min(30))))
+pub(crate) fn wait(ctx: &GroupCtx<'_>, attempt: usize, retry_after: Option<u32>) -> Duration {
+    Duration::from_secs(retry_after.map_or(2 << attempt, |n| u64::from(n).min(ctx.backoff_max())))
 }
