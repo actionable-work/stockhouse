@@ -28,6 +28,30 @@ pub(crate) fn withdrawn(path: &StorePath, version: u16) -> UploadOutcome {
 }
 
 impl Group<'_> {
+    pub(crate) fn observe_job(&self, job: &Job, outcome: &UploadOutcome) {
+        let paths = self.auth.paths.lock().expect("observations");
+        let mut info = stockhouse_ingest::Observation::default();
+        let mut floor = std::time::Duration::ZERO;
+        for path in &job.paths {
+            if let Stage::Ended(error) = &self.states[path].stage
+                && let Some(observation) = paths.get(path)
+            {
+                floor = floor.max(observation.retry_floor);
+                if error == outcome {
+                    info = *observation;
+                }
+            }
+        }
+        info.retry_floor = floor;
+        info.nar_bytes = Some(self.facts[&job.root].nar_size);
+        self.auth
+            .report
+            .lock()
+            .expect("report")
+            .jobs
+            .insert(job.root.clone(), info);
+    }
+
     pub(crate) fn outcome(&self, job: &Job) -> UploadOutcome {
         let stages = self
             .order

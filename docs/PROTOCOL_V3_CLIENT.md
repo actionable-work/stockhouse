@@ -51,3 +51,15 @@ A further review before merge led to these changes:
   and upload server were loopback fixtures.
 - Independent design and implementation rereviews found no remaining
   actionable issues after the fixes above.
+
+## Operational diagnostics
+
+The uploader reports failed jobs by store hash, route, status or failure
+class, attempt and retry delay. A permanent rejection has ERROR severity.
+INFO totals count logical root NAR bytes per pass, including content already
+held by the server. Unknown sizes are counted separately.
+
+On v3 transfer 429 responses the uploader halves new transfer concurrency
+for 60 seconds, with a minimum of one slot. Running transfers continue.
+Busy and unavailable delays honor Retry-After up to backoff_max_secs.
+Small batches retain their status reconciliation on the next due pass.

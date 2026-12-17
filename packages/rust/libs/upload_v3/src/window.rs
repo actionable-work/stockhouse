@@ -110,7 +110,9 @@ impl Window {
             if attempt == 2 {
                 return Err(transient(path, why));
             }
-            ctx.sleep(wait(attempt, delay));
+            let wait = wait(ctx, attempt, delay);
+            ctx.warn_retry(path, attempt + 1, wait);
+            ctx.sleep(wait);
         }
         unreachable!("bounded upload loop returns on its final attempt")
     }
@@ -128,9 +130,13 @@ fn presence(
     }
     let json = query.render().expect("nonempty window");
     for attempt in 0..3 {
-        let reply = post(ctx, route, Payload::Json(&json), |s, r, b| {
-            parse_presence_reply(&query, s, r, b)
-        })
+        let reply = post(
+            ctx,
+            std::iter::once(path),
+            route,
+            Payload::Json(&json),
+            |s, r, b| parse_presence_reply(&query, s, r, b),
+        )
         .map_err(|_| TransferResult::Stopped)?;
         let why = match reply.result {
             Ok(BatchReply::Results(ids)) => return Ok(ids.into_iter().collect()),
@@ -139,7 +145,9 @@ fn presence(
         if attempt == 2 {
             return Err(transient(path, why.0));
         }
-        ctx.sleep(wait(attempt, why.1));
+        let wait = wait(ctx, attempt, why.1);
+        ctx.warn_retry(path, attempt + 1, wait);
+        ctx.sleep(wait);
     }
     unreachable!("bounded query loop returns on its final attempt")
 }
@@ -159,9 +167,13 @@ fn upload(
     }
     let header = body.header().expect("nonempty window");
     let payloads: Vec<_> = items.iter().map(|item| item.bytes.clone()).collect();
-    let reply = post(ctx, route, Payload::Frame(&header, &payloads), |s, r, b| {
-        parse_chunk_reply(&body, s, r, b)
-    })
+    let reply = post(
+        ctx,
+        std::iter::once(path),
+        route,
+        Payload::Frame(&header, &payloads),
+        |s, r, b| parse_chunk_reply(&body, s, r, b),
+    )
     .map_err(|_| TransferResult::Stopped)?;
     match reply.result {
         Ok(BatchReply::Results(results)) => store_results(ctx, path, items, results),
@@ -197,8 +209,14 @@ fn batch_error<T>(
     match result {
         Ok(BatchReply::NotSupported) => Err(route.refused(ctx, status, path)),
         Ok(BatchReply::Unauthorized) => Err(transient(path, "unauthorized")),
-        Ok(BatchReply::Busy { retry_after }) => Ok(("server busy", retry_after)),
-        Ok(BatchReply::Unavailable { retry_after }) => Ok(("server unavailable", retry_after)),
+        Ok(BatchReply::Busy { retry_after }) => {
+            ctx.observe(path, route.label(), status, retry_after);
+            Ok(("server busy", retry_after))
+        }
+        Ok(BatchReply::Unavailable { retry_after }) => {
+            ctx.observe(path, route.label(), status, retry_after);
+            Ok(("server unavailable", retry_after))
+        }
         Err(RequestFailure::Transport) => Ok(("request failed", None)),
         Ok(BatchReply::Refused(code)) => Err(transient(
             path,

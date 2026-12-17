@@ -224,6 +224,7 @@
     "nix:x86_64-linux:tests:module-proxy",
     "nix:x86_64-linux:tests:module-upload",
     "nix:x86_64-linux:tests:module-upload-protocol",
+    "nix:x86_64-linux:tests:vm-auth-switch",
     "nix:x86_64-linux:tests:vm-durability",
     "nix:x86_64-linux:tests:vm-lease",
     "nix:x86_64-linux:tests:vm-lifecycle",

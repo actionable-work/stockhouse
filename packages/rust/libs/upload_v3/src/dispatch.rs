@@ -97,7 +97,7 @@ fn schedule(
         let (send, recv) = std::sync::mpsc::channel();
         let (mut active, mut chunked) = (0, 0);
         loop {
-            while active < ctx.max_inflight() && can_dispatch(ctx, jobs.front(), chunked) {
+            while active < ctx.effective_inflight() && can_dispatch(ctx, jobs.front(), chunked) {
                 let job = jobs.pop_front().expect("dispatchable job");
                 let sender = send.clone();
                 let large = job.is_chunked();

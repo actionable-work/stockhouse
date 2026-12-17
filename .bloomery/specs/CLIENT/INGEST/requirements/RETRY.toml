@@ -20,7 +20,7 @@ design = "design/ingest.md"
 type = "event"
 trigger = "the uploader reports `Retry` with `Transient` or `Uncertain` for a job whose path is not already ledgered"
 system = "uploader pass"
-action = "increment attempts, set `next_attempt_at` to now plus `min(base * 2^(attempts-1), max)`, record the message and keep the identity"
+action = "increment attempts, set `next_attempt_at` to now plus `min(base * 2^(attempts-1), max)` subject to the v3 retry floor, record the message and keep the identity"
 
 [[requirements]]
 id = "CLIENT-INGEST-RETRY-003"
@@ -87,3 +87,80 @@ type = "event"
 trigger = "a derivation is built while the uploader is stopped or its backend fails every job"
 system = "installed client"
 action = "let the build succeed with the post-build hook exiting 0 and the output recorded as pending"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-009"
+title = "Safe retry warnings"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a job retries or defers"
+system = "uploader"
+action = "write WARN with path hash, route, HTTP status or failure class, one-based attempt and scheduled delay or exhaustion, excluding raw errors, credentials and bodies"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-010"
+title = "Permanent failures"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a job is rejected"
+system = "uploader"
+action = "write ERROR with path hash, route, status or class, attempt and no retry"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-011"
+title = "Completed volume"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "jobs succeed in a pass"
+system = "uploader"
+action = "write one INFO summary with count and known root NAR bytes, distinguishing unknown sizes"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-012"
+title = "Transfer delays"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 presence, chunks or completion request retries after a busy or unavailable reply"
+system = "uploader"
+action = "wait the supplied Retry-After seconds up to backoff_max_secs, respecting the verification deadline and retaining the two and four second defaults without a hint"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-013"
+title = "Durable retry floor"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 small batch or final transfer attempt returns busy or unavailable with Retry-After"
+system = "uploader"
+action = "schedule each affected retry no earlier than the hinted delay from receipt capped at backoff_max_secs without resending a small batch or delaying unrelated jobs"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-014"
+title = "Adaptive dispatch"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 transfer receives HTTP 429"
+system = "uploader"
+action = "limit new dispatch to half max_inflight_nars rounded down with a minimum of one for 60 monotonic seconds from the latest 429, leaving running requests independent and restoring the configured limit afterwards"
+
+[[requirements]]
+id = "CLIENT-INGEST-RETRY-015"
+title = "Request retry diagnostics"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a failed v3 transfer request will retry within the group"
+system = "uploader"
+action = "write WARN with path hash, route, status or class, request attempt and retry delay without request or response data"

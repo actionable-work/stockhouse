@@ -46,7 +46,13 @@ pub(crate) fn send(
             return uncertain(path, "verification still running");
         }
         let route = Route::Complete(path.entry.id, poll.then_some(deadline));
-        let attempt = match post(ctx, route, Payload::Json(&json), parse_complete_reply) {
+        let attempt = match post(
+            ctx,
+            std::iter::once(path),
+            route,
+            Payload::Json(&json),
+            parse_complete_reply,
+        ) {
             Ok(attempt) => attempt,
             Err(PostStop::CallStopped) => return TransferResult::Stopped.into(),
             Err(PostStop::Deadline) => return uncertain(path, "verification still running"),
@@ -74,15 +80,16 @@ pub(crate) fn send(
             Err(RequestFailure::Transport) => ("request failed", None),
             Err(error) => return uncertain(path, error),
         };
+        ctx.observe(path, route.label(), attempt.status, delay);
         if failures == 2 {
             return uncertain(path, why);
         }
-        let delay = wait(failures, delay);
+        let mut delay = wait(ctx, failures, delay);
         if poll {
-            wait_until(ctx, deadline, delay);
-        } else {
-            ctx.sleep(delay);
+            delay = delay.min(deadline.saturating_sub(ctx.monotonic_now()));
         }
+        ctx.warn_retry(path, failures + 1, delay);
+        ctx.sleep(delay);
         failures += 1;
     }
 }

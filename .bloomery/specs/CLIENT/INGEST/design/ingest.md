@@ -1147,3 +1147,24 @@ Errors (`LeaseConfigError`): `Parse` (syntax, unknown or missing field),
 `InvalidSlot` (an `extra` slot outside 3–10 or repeated), a `protocol`
 other than `auto`, `v1`, `v2` or `v3` (`Parse`), `InvalidLimit`
 (a timeout outside 1–300 seconds) and `Endpoint(EndpointError)`.
+
+## Upload diagnostics and v3 rate limits
+
+Report structured observations per closure path to the pass. Log only hashes,
+fixed labels and numbers. Warn on request retries and unsuccessful jobs,
+including the final exhausted attempt. Rejections are errors. Sum successful
+root NarSize values once per pass, counting unknown sizes separately.
+These are logical bytes including deduplicated content.
+
+For v3 transfer failures the batch resend rule uses backoff_max_secs in
+place of 30 seconds. Verification polling retains its separate deadline.
+Carry final busy and unavailable hints through closure grouping as a floor
+on queue backoff for affected roots, including small batches. Account for
+time elapsed since pass start. Use the latest deadline across dependencies,
+including hints extending past a verification deadline. Keep the existing uncertainty and status
+reconciliation rules. No sleep is shared by siblings.
+
+A transfer 429 starts or extends a backend-wide 60 second monotonic window.
+Admit at most half the configured slots (floor, minimum one) during it.
+Existing work drains normally. Recheck on dispatch and retain staging-full
+serialization independently.

@@ -139,6 +139,7 @@ fn server_endpoint(config: &BackendConfig) -> Result<Option<ServerEndpoint>, Str
 }
 
 fn backend(
+    backoff_max: u64,
     config: &BackendConfig,
     endpoint: Option<ServerEndpoint>,
     queue: &Queue,
@@ -148,16 +149,22 @@ fn backend(
         (BackendConfig::NixCopy { destination, nix }, _) => {
             Box::new(NixCopyUploader::new(nix.clone(), destination.clone()))
         }
-        (BackendConfig::Server(server), Some(endpoint)) => Box::new(ServerBackend::new(
-            ServerUploader::new(
-                endpoint,
-                server.nix.clone(),
-                server.max_closure_paths,
-                queue.clone(),
-            ),
-            server.protocol,
-            usize::try_from(server.max_inflight_nars).expect("validated NAR concurrency"),
-        )),
+        (BackendConfig::Server(server), Some(endpoint)) => Box::new(
+            ServerBackend::new(
+                ServerUploader::new(
+                    endpoint,
+                    server.nix.clone(),
+                    server.max_closure_paths,
+                    queue.clone(),
+                ),
+                server.protocol,
+                usize::try_from(server.max_inflight_nars).expect("validated NAR concurrency"),
+            )
+            .with_backoff_max(backoff_max)
+            .with_retry_log(|line| {
+                let _ = writeln!(std::io::stderr(), "{line}");
+            }),
+        ),
         (BackendConfig::Server(_), None) => {
             unreachable!("server_endpoint builds the endpoint of every server backend")
         }
@@ -196,7 +203,7 @@ fn uploader(path: &Path, once: bool, err: &mut dyn Write) -> u8 {
             return EXIT_FAILURE;
         }
     };
-    let backend = backend(&config.backend, endpoint, &queue);
+    let backend = backend(config.backoff_max_secs, &config.backend, endpoint, &queue);
     let scanner = scanner(&config.scanner);
     let mut worker = Worker::new(queue, backend.as_ref(), scanner.as_ref(), config.limits());
     loop {

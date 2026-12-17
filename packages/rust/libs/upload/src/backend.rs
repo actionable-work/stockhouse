@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use stockhouse_auth::{Clock, SystemClock};
 use stockhouse_credentials::{CredentialError, Secret};
 use stockhouse_ingest::{
-    Queue, QueueError, RetryKind, UploadEntry, UploadJob, UploadOutcome, Uploader,
+    Observation, Queue, QueueError, RetryKind, UploadEntry, UploadJob, UploadOutcome, UploadReport,
+    Uploader,
 };
 use stockhouse_proto::{ServedIntegrity, StorePath, UploadId};
 use stockhouse_wire::{
@@ -124,14 +125,25 @@ fn closure_failed(error: ClosureError) -> Done {
 
 impl Uploader for ServerUploader {
     fn upload(&self, job: &UploadJob) -> UploadOutcome {
-        match self.run(job) {
+        match self.run(job, &mut Observation::default()) {
             Ok(outcome) | Err(outcome) => outcome,
         }
+    }
+
+    fn upload_observed(&self, jobs: &[UploadJob], report: &mut UploadReport) -> Vec<UploadOutcome> {
+        jobs.iter()
+            .map(|job| {
+                let info = report.jobs.entry(job.store_path.clone()).or_default();
+                match self.run(job, info) {
+                    Ok(outcome) | Err(outcome) => outcome,
+                }
+            })
+            .collect()
     }
 }
 
 impl ServerUploader {
-    fn run(&self, job: &UploadJob) -> Result<Done, Done> {
+    fn run(&self, job: &UploadJob, info: &mut Observation) -> Result<Done, Done> {
         let root = &job.store_path;
         if !self.queue.store_path_exists(root) {
             return Ok(UploadOutcome::Rejected("not in the local store".to_owned()));
@@ -149,7 +161,9 @@ impl ServerUploader {
             .enumerate()
             .map(|(i, p)| (p.clone(), i))
             .collect();
+        info.nar_bytes = Some(closure[root].nar_size);
         let mut run = Job {
+            info,
             up: self,
             root,
             closure,
@@ -189,6 +203,7 @@ enum PathEnd {
 }
 
 struct Job<'a> {
+    info: &'a mut Observation,
     up: &'a ServerUploader,
     root: &'a StorePath,
     closure: BTreeMap<StorePath, ClosureEntry>,
@@ -279,12 +294,17 @@ impl Job<'_> {
     }
 
     fn reply(
-        &self,
+        &mut self,
         path: &StorePath,
         kind: RequestKind,
         exchange: Exchange,
         sent: bool,
     ) -> Result<UploadReply, Done> {
+        self.info.route = label(kind);
+        self.info.status = match &exchange {
+            Exchange::Failed => None,
+            Exchange::Reply(status, _) => Some(*status),
+        };
         let failed = |why: String| {
             let why = format!("{}: {why}", label(kind));
             if sent {
@@ -405,6 +425,8 @@ impl Job<'_> {
     }
 
     fn send_nar(&mut self, path: &StorePath, entry: &mut UploadEntry) -> Result<Flow, Done> {
+        self.info.route = "local-nar";
+        self.info.status = None;
         self.secret = self.up.endpoint.credential().map_err(deferred)?;
         let info = &self.closure[path];
         let expected = ServedIntegrity {

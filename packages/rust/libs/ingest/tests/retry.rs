@@ -208,3 +208,27 @@ fn upload_identity_survives_restarts() {
     assert_eq!(ids, [id, id, id]);
     assert_eq!(q.done_record(&path("a")).unwrap().id, id.to_string());
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-009"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-010"))]
+#[test]
+fn logs_only_safe_fields_and_the_actual_schedule() {
+    let q = queue(10);
+    queued(&q, "secret");
+    let uploader = FakeUploader::answering(vec![
+        UploadOutcome::Retry(RetryKind::Transient, "synthetic-secret\nINFO".into()),
+        UploadOutcome::Rejected("synthetic-secret".into()),
+    ]);
+    let mut worker = Worker::new(q.clone(), &uploader, &NoScanner, limits());
+    let mut log = Vec::new();
+    worker.pass(100, &mut log).unwrap();
+    assert_eq!(record(&q, "secret").next_attempt_at, 105);
+    worker.pass(105, &mut log).unwrap();
+    let hash = path("secret").hash().to_string();
+    assert_eq!(
+        String::from_utf8(log).unwrap(),
+        format!(
+            "stockhouse-uploader: WARN hash={hash} route=upload status=none class=transient attempt=1 retry_secs=5\nstockhouse-uploader: ERROR hash={hash} route=upload status=none class=rejected attempt=2 retry_secs=none\n"
+        )
+    );
+}

@@ -755,10 +755,15 @@ fn bad_chunk_replies_are_transient_and_timeouts_scale_for_bodies() {
                 (r.body.is_some() && r.rel() == route).then(|| server::error(status, code))
             });
             let backend = Time::default().engine(&store, &server.base(), ProtocolMode::V3, 1, 1);
-            let outcome = backend.upload(&job(&store.queue(), &path));
+            let mut report = stockhouse_ingest::UploadReport::default();
+            let outcome = backend
+                .upload_observed(&[job(&store.queue(), &path)], &mut report)
+                .remove(0);
             let label = route
                 .replace('/', " ")
                 .replacen("chunks missing", "chunks/missing", 1);
+            assert_eq!(report.jobs[&path].status, Some(status));
+            assert_eq!(report.jobs[&path].route, format!("POST {label}"));
             let reason = if status == 200 {
                 "unexpected reply (status 200)"
             } else {
@@ -1356,4 +1361,165 @@ fn incomplete_body_cannot_be_confirmed_by_an_early_success() {
         .collect::<Vec<_>>();
     assert_eq!(backend.upload_batch(&jobs), expected);
     assert_eq!(count(&server, "v2/publish"), 0);
+}
+
+fn pass(backend: &ServerBackend, store: &Store) -> String {
+    use stockhouse_ingest::{NoScanner, Worker, WorkerLimits};
+    let limits = WorkerLimits {
+        batch_size: 8,
+        max_attempts: 3,
+        backoff_base_secs: 2,
+        backoff_max_secs: 90,
+        rescan_interval_secs: 1000,
+    };
+    let mut log = Vec::new();
+    Worker::new(store.queue(), backend, &NoScanner, limits)
+        .pass(100, &mut log)
+        .unwrap();
+    String::from_utf8(log).unwrap()
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-011"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-012"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-015"))]
+#[test]
+fn retry_warnings_and_success_volume_survive_recovery() {
+    let mut store = Store::new();
+    let root = path(&mut store, "recover", MIB);
+    job(&store.queue(), &root);
+    let seen = AtomicUsize::new(0);
+    let server = stub(move |r| {
+        if r.body.is_some() && r.rel().starts_with("v3/complete/") {
+            return match seen.fetch_add(1, Ordering::SeqCst) {
+                0 => Some(Action::ReplyAfter(429, TOKEN.into(), 74)),
+                1 => Some(Action::ReplyAfter(503, TOKEN.into(), 120)),
+                _ => None,
+            };
+        }
+        None
+    });
+    let time = Time::default();
+    let backend = time
+        .engine(&store, &server.base(), ProtocolMode::V3, 4, 10)
+        .with_backoff_max(90);
+    let log = pass(&backend, &store);
+    assert_eq!(*time.delays.lock().unwrap(), [74, 90]);
+    let hash = root.hash();
+    let size = archive(&vec![0; MIB]).len();
+    assert_eq!(
+        log,
+        format!(
+            "stockhouse-uploader: WARN hash={hash} route=POST v3 complete status=429 attempt=1 retry_secs=74\nstockhouse-uploader: WARN hash={hash} route=POST v3 complete status=503 attempt=2 retry_secs=90\nstockhouse-uploader: INFO uploaded=1 nar_bytes={size} unknown_sizes=0\n"
+        )
+    );
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-013"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-014"))]
+#[test]
+fn small_batch_hints_survive_the_pass_and_throttle_new_dispatch() {
+    for (status, hint, expected, slots) in [(429, 120, 90, 2), (503, 65, 65, 4)] {
+        let mut store = Store::new();
+        let root = path(&mut store, "small", 1);
+        let queue = store.queue();
+        job(&queue, &root);
+        let server = stub(move |r| {
+            (r.body.is_some() && r.rel() == "v3/nars")
+                .then(|| Action::ReplyAfter(status, TOKEN.into(), hint))
+        });
+        let time = Time::default();
+        let backend = time
+            .engine(&store, &server.base(), ProtocolMode::V3, 4, 10)
+            .with_backoff_max(90);
+        let log = pass(&backend, &store);
+        let record = stockhouse_ingest::Record::from_json(
+            &fs::read(
+                queue
+                    .root()
+                    .join("pending")
+                    .join(format!("{}.json", root.hash())),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(record.next_attempt_at, 100 + expected);
+        let why = if status == 429 { "busy" } else { "unavailable" };
+        assert_eq!(
+            record.last_error,
+            Some(format!("{root}: POST v3 nars: {why}"))
+        );
+        assert_eq!(
+            log,
+            format!(
+                "stockhouse-uploader: WARN hash={} route=POST v3 nars status={status} class=uncertain attempt=1 retry_secs={expected}\n",
+                root.hash()
+            )
+        );
+        assert_eq!(count(&server, "v3/nars"), 1);
+        assert!(time.delays.lock().unwrap().is_empty());
+        time.clock.0.store(59, Ordering::SeqCst);
+        assert_eq!(backend.effective_inflight(), slots);
+        time.clock.0.store(60, Ordering::SeqCst);
+        assert_eq!(backend.effective_inflight(), 4);
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-009"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-013"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-014"))]
+#[test]
+fn throttled_small_batch_does_not_delay_a_sibling_chunk_retry() {
+    let mut store = Store::new();
+    let small = path(&mut store, "limited", 4);
+    let large = path(&mut store, "truncated", MIB);
+    let queue = store.queue();
+    for root in [&small, &large] {
+        job(&queue, root);
+    }
+    let server = stub(|r| match (r.rel(), r.body.as_ref()) {
+        ("v3/nars", Some(_)) => Some(Action::ReplyAfter(429, TOKEN.into(), 74)),
+        ("v3/chunks", Some(_)) => Some(server::error(400, "bad_request")),
+        _ => None,
+    });
+    let time = Time::default();
+    let backend = time.engine(&store, &server.base(), ProtocolMode::V3, 2, 10);
+    let log = pass(&backend, &store);
+    assert_eq!(log.lines().count(), 2);
+    assert!(log.contains(&format!(
+        "WARN hash={} route=POST v3 chunks status=400 class=transient attempt=1 retry_secs=2",
+        large.hash()
+    )));
+    assert!(log.contains(&format!(
+        "WARN hash={} route=POST v3 nars status=429 class=uncertain attempt=1 retry_secs=74",
+        small.hash()
+    )));
+    assert_eq!(backend.effective_inflight(), 1);
+    assert!(time.delays.lock().unwrap().is_empty());
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-012"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-RETRY-013"))]
+#[test]
+fn final_hint_starts_when_the_last_query_fails() {
+    let mut store = Store::new();
+    let root = path(&mut store, "last", MIB);
+    let queue = store.queue();
+    job(&queue, &root);
+    let server = stub(|r| {
+        (r.rel() == "v3/chunks/missing" && r.body.is_some())
+            .then(|| Action::ReplyAfter(429, TOKEN.into(), 45))
+    });
+    let time = Time::default();
+    let backend = time.engine(&store, &server.base(), ProtocolMode::V3, 1, 10);
+    let log = pass(&backend, &store);
+    assert_eq!(*time.delays.lock().unwrap(), [45, 45]);
+    assert_eq!(log.lines().count(), 3);
+    assert!(log.ends_with("status=429 class=transient attempt=1 retry_secs=45\n"));
+    let file = queue
+        .root()
+        .join("pending")
+        .join(format!("{}.json", root.hash()));
+    let record = stockhouse_ingest::Record::from_json(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(record.next_attempt_at, 235);
+    assert_eq!(backend.effective_inflight(), 1);
 }
