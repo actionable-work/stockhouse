@@ -7,7 +7,7 @@ manual = false
 design = "design/ingest.md"
 [requirements.ears]
 type = "event"
-trigger = "an uploader pass finds an overflow marker while `pending/` holds fewer than `max_pending` records"
+trigger = "a rescan-enabled uploader pass finds an overflow marker while `pending/` holds fewer than `max_pending` records"
 system = "uploader pass"
 action = "run a rescan before uploading"
 
@@ -95,7 +95,7 @@ manual = false
 design = "design/ingest.md"
 [requirements.ears]
 type = "event"
-trigger = "`rescan_interval_secs` has elapsed since the last rescan and there is no overflow"
+trigger = "a positive `rescan_interval_secs` has elapsed since the last rescan and there is no overflow"
 system = "uploader pass"
 action = "run a rescan"
 

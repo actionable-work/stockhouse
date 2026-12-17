@@ -291,3 +291,25 @@ fn a_corrupt_record_stops_a_rescan_without_new_overflow() {
     );
     assert!(q.status().unwrap().overflow.active);
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-PUSH-008"))]
+#[test]
+fn disabled_scans_leave_overflow_untouched_and_drain_work() {
+    let q = queue(3);
+    let root = q.root().to_owned();
+    let p = common::path("chosen");
+    std::fs::create_dir_all(root.join(p.as_str().trim_start_matches('/'))).unwrap();
+    let q = q.with_store_root(&root);
+    let mut producer = q.producer().unwrap();
+    producer.enqueue(&p, 1, true).unwrap();
+    producer.overflow().unwrap();
+    let uploader = common::FakeUploader::default();
+    let mut settings = common::limits();
+    settings.rescan_interval_secs = 0;
+    let mut worker = Worker::new(q.clone(), &uploader, &NoScanner, settings);
+    for t in [1, 10000] {
+        assert!(!worker.pass(t, &mut Vec::new()).unwrap().rescanned);
+    }
+    assert!(q.is_uploaded(&p));
+    assert!(root.join("overflow").exists());
+}

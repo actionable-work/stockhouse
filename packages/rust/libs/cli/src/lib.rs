@@ -2,6 +2,7 @@
 
 mod args;
 mod commands;
+mod push;
 mod session;
 
 use std::io::Write;
@@ -16,6 +17,7 @@ pub const EXIT_USAGE: u8 = 2;
 const USAGE: &str = "usage: stockhouse <command>
   proxy --config <file>
   uploader --config <file> [--once]
+  push [PATH...] [--stdin]
   post-build-hook --queue <dir>
   status --queue <dir> | status --config <auth.toml>
   lease --config <file>

@@ -55,7 +55,7 @@ impl<'a> Worker<'a> {
         let started = std::time::Instant::now();
         let mut report = PassReport::default();
         (report.reconciled, report.quarantined) = self.reconcile()?;
-        report.rescanned = self.maybe_rescan(now, log)?;
+        report.rescanned = self.limits.rescan_interval_secs != 0 && self.maybe_rescan(now, log)?;
         let records = self.due(now)?;
         if records.is_empty() {
             return Ok(report);

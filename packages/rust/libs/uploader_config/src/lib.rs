@@ -213,7 +213,10 @@ impl UploaderConfig {
                 self.backoff_base_secs > self.backoff_max_secs,
             ),
             ("poll_interval_secs", self.poll_interval_secs == 0),
-            ("rescan_interval_secs", self.rescan_interval_secs == 0),
+            (
+                "rescan_interval_secs",
+                self.rescan_interval_secs == 0 && !matches!(self.scanner, ScannerConfig::None),
+            ),
         ];
         match zero.into_iter().find(|(_, bad)| *bad) {
             Some((field, _)) => Err(UploaderConfigError::InvalidLimit(field)),

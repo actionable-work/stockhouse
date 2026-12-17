@@ -62,9 +62,22 @@ fn valid_configuration_loads() {
         UploaderConfig::parse(&deferred).unwrap().backend,
         BackendConfig::Deferred
     );
+    let disabled = VALID.replace("rescan_interval_secs = 3600", "rescan_interval_secs = 0");
+    assert_eq!(
+        UploaderConfig::parse(&disabled),
+        Err(UploaderConfigError::InvalidLimit("rescan_interval_secs"))
+    );
     let none = VALID.replace(
         "kind = \"nix-path-info\"\nnix = \"/run/current-system/sw/bin/nix\"",
         "kind = \"none\"",
+    );
+    assert_eq!(
+        UploaderConfig::parse(
+            &none.replace("rescan_interval_secs = 3600", "rescan_interval_secs = 0")
+        )
+        .unwrap()
+        .rescan_interval_secs,
+        0
     );
     assert_eq!(
         UploaderConfig::parse(&none).unwrap().scanner,

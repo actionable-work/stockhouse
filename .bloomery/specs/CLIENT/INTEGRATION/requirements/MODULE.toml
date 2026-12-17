@@ -84,7 +84,7 @@ manual = false
 design = "design/integration.md"
 [requirements.ears]
 type = "event"
-trigger = "`uploader.configureHook` is true"
+trigger = "in all mode `uploader.configureHook` is true"
 system = "NixOS module"
 action = "set `nix.settings.post-build-hook` to a store script that runs `stockhouse post-build-hook` with the configured queue directory and ignores its exit status"
 
@@ -329,3 +329,69 @@ type = "event"
 trigger = "server sign-in is enabled"
 system = "NixOS module"
 action = "write `services.stockhouse.auth.testOnlyBypassInvalidationGuard` as the top-level boolean `test_only_bypass_invalidation_guard` in sign-in TOML, default false"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-031"
+title = "All builds by default"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the uploader is enabled without a mode"
+system = "client module"
+action = "select all and preserve the hook and scanner settings"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-032"
+title = "Only explicit submissions"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the enabled uploader mode is explicit"
+system = "client module"
+action = "omit the hook and generate scanner none with zero rescan interval regardless of scanner and hook settings"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-033"
+title = "Push access is separate from queue access"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the uploader is enabled"
+system = "client module"
+action = "create stockhouse-push with pushUsers as members, install the CLI and restrict the push socket to root:stockhouse-push mode 0660"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-034"
+title = "Bound socket work"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "a push connection arrives"
+system = "client module"
+action = "run the receiver as stockhouse with only the queue writable under persistent state, at most eight concurrent connections and a 30 second runtime limit"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-035"
+title = "Isolate the push receiver"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the push receiver runs"
+system = "client module"
+action = "give it a private network namespace and restrict sockets to AF_UNIX"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-036"
+title = "Limit receiver resources"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the push receiver runs"
+system = "client module"
+action = "limit each instance to 32 MiB of memory and four tasks"

@@ -1,0 +1,100 @@
+group = "PUSH"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-001"
+title = "Push accepts build outputs"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "stockhouse push receives paths as arguments or one per line with --stdin or both"
+system = "push"
+action = "submit arguments then input lines and return zero only on acknowledgement"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-002"
+title = "The receiver validates store entries"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a request names an invalid, missing or symlinked store entry"
+system = "push"
+action = "reject the batch before enqueueing without following links"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-003"
+title = "Requests have bounded size"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a request is empty or exceeds 1024 paths or 256 bytes per path"
+system = "push"
+action = "reject it before enqueueing"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-004"
+title = "Known paths succeed"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the receiver accepts a batch of new, pending or uploaded paths"
+system = "push"
+action = "use the queue producer once per path and acknowledge without duplicating pending or ledgered work"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-005"
+title = "Overflow is visible"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the queue producer reports overflow"
+system = "push"
+action = "record the usual overflow marker and report failure to the caller"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-006"
+title = "Failed records stay failed"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a requested path already has a failed record"
+system = "push"
+action = "report failure and preserve the record"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-007"
+title = "Unavailable queues fail visibly"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the socket, acknowledgement or queue is unavailable"
+system = "push"
+action = "exit nonzero with a diagnostic"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-008"
+title = "Explicit uploads skip all rescans"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the scanner is none and the configured rescan interval is zero"
+system = "uploader worker"
+action = "skip initial, periodic and overflow rescans while continuing to drain pending records"
+
+[[requirements]]
+id = "CLIENT-INGEST-PUSH-009"
+title = "Audit push batches"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a receiver finishes processing a request"
+system = "push receiver"
+action = "write one journal line with the SO_PEERCRED UID, number of entries read and acceptance or rejection, without paths"

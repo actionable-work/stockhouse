@@ -27,6 +27,7 @@
         "module-nixos"
         "module-proxy"
         "module-ingest"
+        "module-push"
         "module-auth"
         "module-auth-wrapper"
         "module-upload"
@@ -37,6 +38,7 @@
       // import ./vm-proxy.test.nix vmArgs
       // import ./vm-substitution.test.nix vmArgs
       // import ./vm-durability.test.nix vmArgs
+      // import ./vm-push.test.nix vmArgs
       // import ./vm-lifecycle.test.nix vmArgs
       // import ./vm-upload.test.nix vmArgs
       // import ./vm-upload-recovery.test.nix vmArgs
