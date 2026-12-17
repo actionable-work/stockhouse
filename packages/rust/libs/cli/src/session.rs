@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use stockhouse_auth::{AuthConfig, LogoutOutcome, Replaced, ServerCredential, SystemClock};
-use stockhouse_credentials::CredentialError;
+use stockhouse_credentials::{CredentialError, CredentialSource};
 use stockhouse_signin::{Flow, Options};
 
 const SIGN_IN_AGAIN: &str = "run `stockhouse-auth login` to sign in again";
@@ -25,6 +25,10 @@ pub(crate) fn login(path: &Path, device: bool, out: &mut dyn Write, err: &mut dy
     let Some(config) = load(path, "login", err) else {
         return EXIT_USAGE;
     };
+    if config.client_secret_file.is_some() {
+        let credential = ServerCredential::new(Arc::new(config), Arc::new(SystemClock));
+        return login_result(credential.credential().map(|_| Replaced::Nothing), out, err);
+    }
     let flow = if device { Flow::Device } else { Flow::Loopback };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -36,6 +40,14 @@ pub(crate) fn login(path: &Path, device: bool, out: &mut dyn Write, err: &mut dy
         &Options::default(),
         out,
     ));
+    login_result(result, out, err)
+}
+
+fn login_result(
+    result: Result<Replaced, impl std::fmt::Display>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
     match result {
         Ok(replaced) => {
             if let Replaced::RevocationFailed(failure) = replaced {

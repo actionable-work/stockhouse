@@ -62,7 +62,7 @@ manual = false
 design = "design/integration.md"
 [requirements.ears]
 type = "event"
-trigger = "`login --config <auth.toml>` or `login --config <auth.toml> --device` is run"
+trigger = "in interactive mode, `login --config <auth.toml>` or `login --config <auth.toml> --device` is run"
 system = "CLI entry point"
 action = "run the loopback or device sign-in flow, print its prompts to stdout and return 0 once the token set is stored, 1 when the flow fails and 2 when the configuration fails to load"
 

@@ -33,6 +33,52 @@ each consumer's writable paths. It preserves existing tokens and sets
 `0700 stockhouse:stockhouse` at the default or configured location.
 VM-041 covers first activation and VM-042 covers wrapper-first use.
 
+## Unattended hosts
+
+Give each machine its own secret so you can revoke one host independently.
+Provision a regular file owned by the service user (`stockhouse` on NixOS)
+with mode `0400` or `0600`. Use a stable runtime path outside the Nix store.
+The file may contain up to 4096 bytes of visible ASCII including an optional
+final LF. Stockhouse refuses symlinks and group or other permissions.
+
+Keep the [usual server and endpoint settings](../README.md) and add the
+following to the NixOS configuration. Provision the file before starting the
+proxy, server uploader or lease service. Each unit checks that the file exists.
+
+```nix
+services.stockhouse.auth.clientSecretFile = "/run/keys/stockhouse-machine";
+services.stockhouse.auth.scopes = [ "cache:read" "cache:write" ];
+```
+
+The file option defaults to `null` for interactive sign-in. For the standalone
+CLI, add these top-level settings to the [version 1 auth file](../.bloomery/specs/CLIENT/CREDS/design/oauth.md#configuration).
+
+```toml
+client_secret_file = "/run/keys/stockhouse-machine"
+scopes = ["cache:read", "cache:write"]
+```
+
+The scopes shown are the machine defaults. Request only `cache:read` for
+a read-only proxy. The public client ID remains in the configuration but
+the client credentials request sends only the grant type, secret and scope.
+
+No login command is required. Consumers share the locked token store and
+exchange the secret on first use and within 60 seconds of expiry.
+`stockhouse-auth status` reports `credential_mode` even before the first
+exchange. In machine mode `refreshable` is false because there is no refresh
+token. Replace the file in place and run `stockhouse-auth refresh` to use
+a rotated secret immediately, or let the next exchange pick it up.
+Standalone commands take the form `stockhouse refresh --config /etc/stockhouse/auth.toml`.
+
+Run `stockhouse-auth logout` before switching modes, secret paths or machine
+scopes to clear the previous store binding. Machine logout only clears the
+cached token. The next use can sign in again. Revoke the machine secret at
+the issuer to stop future exchanges.
+
+The [MACHINE requirements](../.bloomery/specs/CLIENT/CREDS/requirements/MACHINE.toml)
+are covered by the auth and CLI component tests and the
+`module-auth-machine` evaluation check.
+
 ## Test-only refresh override
 
 [Automatic rejection tests](plans/REFRESH_TEST_OVERRIDE.md) can enable

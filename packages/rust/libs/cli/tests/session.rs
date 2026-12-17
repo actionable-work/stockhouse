@@ -198,7 +198,10 @@ fn session_status_prints_one_json_object() {
     let (code, out, _) = s.cli("status", &[]);
     assert_eq!(
         (code, out.as_str()),
-        (1, "{\"signed_in\":false,\"store\":\"file\"}\n")
+        (
+            1,
+            "{\"credential_mode\":\"interactive\",\"signed_in\":false,\"store\":\"file\"}\n"
+        )
     );
     assert_eq!(s.device_login(), 0);
     let (code, out, _) = s.cli("status", &[]);
@@ -292,4 +295,35 @@ fn unsafe_test_bypass_is_a_usage_error() {
         assert_eq!(s.cli(command, &[]), (2, String::new(), expected));
     }
     assert!(!s.config.with_file_name("store").join("lock").exists());
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-CREDS-MACHINE-013"))]
+#[test]
+fn machine_commands_need_no_prompts() {
+    let s = Setup::new();
+    let path = s.config.with_file_name("secret");
+    std::fs::write(&path, "synthetic-machine").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let text = std::fs::read_to_string(&s.config).unwrap();
+    std::fs::write(&s.config, format!("client_secret_file = {path:?}\n{text}")).unwrap();
+    for (command, message) in [("login", "Signed in."), ("refresh", "Refreshed.")] {
+        s.fake.state().script(
+            "/oauth/token",
+            Scripted::json(
+                200,
+                r#"{"access_token":"synthetic-access","token_type":"Bearer","expires_in":3600}"#,
+            ),
+        );
+        assert_eq!(
+            s.cli(command, &[]),
+            (0, format!("{message}\n"), String::new())
+        );
+    }
+    let requests = &s.fake.state().requests;
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.field("grant_type") == Some("client_credentials"))
+    );
 }

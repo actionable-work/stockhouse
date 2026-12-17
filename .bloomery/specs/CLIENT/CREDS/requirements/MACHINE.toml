@@ -1,0 +1,199 @@
+group = "MACHINE"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-001"
+title = "Machine scope defaults"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "machine configuration omits scopes"
+system = "Stockhouse"
+action = "request cache:read and cache:write"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-002"
+title = "Runtime paths only"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "client_secret_file is relative, contains dot components or points into /nix/store"
+system = "Stockhouse"
+action = "return AuthConfigError::InvalidClientSecretFile"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-003"
+title = "Read the secret at exchange time"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine exchange begins"
+system = "Stockhouse"
+action = "read client_secret_file anew with the owner-only file source, stripping one terminal LF and accepting only nonempty visible ASCII"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-004"
+title = "Local rejection"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the secret fails file validation"
+system = "Stockhouse"
+action = "return the precise file credential error without contacting the endpoint"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-005"
+title = "Client credentials form"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine needs a token and the secret is valid"
+system = "Stockhouse"
+action = "POST only grant_type=client_credentials, client_secret and space-joined scope as form fields to the token endpoint without Authorization"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-006"
+title = "Shared machine session"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "multiple machine consumers need a missing token"
+system = "Stockhouse"
+action = "serialize acquisition under the store lock, recheck freshness and share one atomically stored access token without retaining any refresh token"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-007"
+title = "Renewal"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine token has at most 60 seconds left"
+system = "Stockhouse"
+action = "exchange the secret again under the lock instead of using a refresh token"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-008"
+title = "Machine rejection"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine grant fails permanently"
+system = "Stockhouse"
+action = "return RefreshRejected and emit an ERROR with only the failure classification and no secret or endpoint description"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-009"
+title = "Machine backoff"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine exchange fails transiently including HTTP 429"
+system = "Stockhouse"
+action = "reuse an unexpired unrejected token or return RefreshUnavailable and suppress exchanges for at least ten seconds respecting longer 429 Retry-After delay seconds"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-010"
+title = "Status mode"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "status reads either configuration"
+system = "Stockhouse"
+action = "report credential_mode as client_credentials or interactive without reading the secret"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-011"
+title = "Local logout"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "machine logout finds a stored session"
+system = "Stockhouse"
+action = "delete it under lock without revocation"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-012"
+title = "Machine binding"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "the configured grant mode, machine secret path or requested machine scopes change"
+system = "Stockhouse"
+action = "prevent reuse of tokens from the previous binding"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-013"
+title = "Explicit acquisition"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "login or refresh runs in machine mode"
+system = "Stockhouse"
+action = "obtain a machine token without interactive prompts, forcing renewal for refresh"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-014"
+title = "Machine module"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "auth.clientSecretFile is set"
+system = "Stockhouse"
+action = "generate client_secret_file with only the runtime string path and default auth.scopes to cache:read and cache:write"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-015"
+title = "Module path checks"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "auth.clientSecretFile is relative or in the Nix store"
+system = "Stockhouse"
+action = "fail module assertions"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-016"
+title = "Consumer startup"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "machine sign-in is enabled"
+system = "Stockhouse"
+action = "require the file to exist at startup for proxy, server uploader and lease services"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-017"
+title = "Interactive default"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "auth.clientSecretFile is omitted"
+system = "Stockhouse"
+action = "default to null and omit client_secret_file"
+
+[[requirements]]
+id = "CLIENT-CREDS-MACHINE-018"
+title = "Machine invalidation"
+manual = false
+design = "design/oauth.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine access token is rejected outside both invalidation guards"
+system = "Stockhouse"
+action = "allow one locked re-exchange on next use without requiring a refresh token"

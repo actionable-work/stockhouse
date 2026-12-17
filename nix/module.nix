@@ -78,27 +78,33 @@
     if cfg.proxy.private == null
     then ""
     else cfg.proxy.private.url;
-  authConfig = toml.generate "stockhouse-auth.toml" {
-    version = 1;
-    server = auth.server;
-    test_only_bypass_invalidation_guard = auth.testOnlyBypassInvalidationGuard;
-    client_id = auth.clientId;
-    scopes = auth.scopes;
-    private_tier = privateUrl;
-    request_timeout_secs = auth.requestTimeout;
-    endpoints = {
-      authorization = auth.endpoints.authorization;
-      token = auth.endpoints.token;
-      device_authorization = auth.endpoints.deviceAuthorization;
-      revocation = auth.endpoints.revocation;
-    };
-    store =
-      {
-        mode = auth.store.mode;
-        directory = auth.store.directory;
-      }
-      // lib.optionalAttrs sealed {key_credential = keyCredential;};
+  machine = auth.clientSecretFile != null;
+  secretChecks = lib.optionalAttrs (auth.enable && machine) {
+    AssertPathExists = auth.clientSecretFile;
+    RequiresMountsFor = [auth.clientSecretFile];
   };
+  authConfig = toml.generate "stockhouse-auth.toml" ({
+      version = 1;
+      server = auth.server;
+      test_only_bypass_invalidation_guard = auth.testOnlyBypassInvalidationGuard;
+      client_id = auth.clientId;
+      scopes = auth.scopes;
+      private_tier = privateUrl;
+      request_timeout_secs = auth.requestTimeout;
+      endpoints = {
+        authorization = auth.endpoints.authorization;
+        token = auth.endpoints.token;
+        device_authorization = auth.endpoints.deviceAuthorization;
+        revocation = auth.endpoints.revocation;
+      };
+      store =
+        {
+          mode = auth.store.mode;
+          directory = auth.store.directory;
+        }
+        // lib.optionalAttrs sealed {key_credential = keyCredential;};
+    }
+    // lib.optionalAttrs machine {client_secret_file = auth.clientSecretFile;});
   unitCredential = {
     toml.server = "${authConfig}";
     serviceConfig =
@@ -160,6 +166,10 @@
     ${pkgs.coreutils}/bin/rm -f "$key.tmp"
   '';
   authAssertions = [
+    {
+      assertion = !machine || (runtimePath auth.clientSecretFile && !(lib.hasInfix "//" auth.clientSecretFile) && lib.all (part: part != "." && part != "..") (lib.splitString "/" auth.clientSecretFile));
+      message = "services.stockhouse.auth.clientSecretFile must be an absolute runtime path outside /nix/store without dot components.";
+    }
     {
       assertion = cfg.proxy.private != null && cfg.proxy.private.credentialFile == null;
       message = "services.stockhouse.auth needs services.stockhouse.proxy.private without a credentialFile.";
@@ -299,9 +309,20 @@ in {
       type = types.str;
       description = "The public OAuth client ID.";
     };
+    clientSecretFile = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = ''
+        Absolute runtime path to an owner-only regular file owned by stockhouse.
+        Set this to use OAuth client credentials without interactive login.
+        Provision a different secret per host before starting the services.
+        Rotation takes effect at the next exchange.
+      '';
+    };
     scopes = mkOption {
       type = types.listOf types.str;
-      description = "Requested scopes.";
+      default = ["cache:read" "cache:write"];
+      description = "Requested scopes. Set only cache:read on read-only hosts.";
     };
     requestTimeout = mkOption {
       type = types.ints.between 1 300;
@@ -539,6 +560,7 @@ in {
         ++ credentialAssertions;
 
       systemd.services.stockhouse-proxy = {
+        unitConfig = secretChecks;
         description = "Stockhouse loopback substitution proxy";
         wantedBy = ["multi-user.target"];
         after = ["network.target"] ++ lib.optionals auth.enable (unitCredential.unitConfig.after or []);
@@ -651,6 +673,7 @@ in {
       ];
 
       systemd.services.stockhouse-uploader = {
+        unitConfig = lib.optionalAttrs isServer secretChecks;
         description = "Stockhouse post-build ingestion uploader";
         wantedBy = ["multi-user.target"];
         after = ["nix-daemon.socket"] ++ lib.optionals isServer (privateCredential.unitConfig.after or []);
@@ -677,6 +700,7 @@ in {
       # Never wanted by a target, so never part of boot or activation; the
       # timers below and the activation snippet only queue it.
       systemd.services.stockhouse-lease = {
+        unitConfig = secretChecks;
         description = "Stockhouse lease renewal";
         after = ["network-online.target"] ++ (privateCredential.unitConfig.after or []);
         wants = ["network-online.target"];
