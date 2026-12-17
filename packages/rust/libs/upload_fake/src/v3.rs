@@ -75,7 +75,11 @@ async fn chunks(tenant: &Tenant, body: &mut Body, recorded: &Written) -> Reply {
     if tenant.root.join("control/capacity-full").exists() {
         return bad(503, "unavailable");
     }
-    let entries = match headers(body, MAX_CHUNK_HEADER, ChunkBody::parse_header).await {
+    let entries = match headers(body, MAX_CHUNK_HEADER, |h, l| {
+        ChunkBody::parse_with_encoding(h, l, tenant.control("zstd"))
+    })
+    .await
+    {
         Ok(entries) => entries,
         Err(error) => return error.reply(),
     };
@@ -83,8 +87,11 @@ async fn chunks(tenant: &Tenant, body: &mut Body, recorded: &Written) -> Reply {
     let drop_after = drop_control(tenant);
     let mut results = Vec::with_capacity(entries.len());
     for row in entries {
-        let bytes = body.exact(row.size).await?;
-        let result = store(tenant, row.id, &bytes);
+        let wire = body.exact(row.wire_size).await?;
+        let result = match crate::decode::payload(wire, row.size) {
+            Some(bytes) => store(tenant, row.id, &bytes),
+            None => Ok(Stored::InvalidHash),
+        };
         let Ok(result) = result else {
             return bad(503, "unavailable");
         };
@@ -137,19 +144,29 @@ fn drop_control(tenant: &Tenant) -> Option<usize> {
 }
 
 async fn small(tenant: &Tenant, body: &mut Body) -> Reply {
-    let entries = match headers(body, MAX_SMALL_HEADER, SmallBatch::parse_header).await {
+    let entries = match headers(body, MAX_SMALL_HEADER, |h, l| {
+        SmallBatch::parse_with_encoding(h, l, tenant.control("zstd"))
+    })
+    .await
+    {
         Ok(entries) => entries,
         Err(error) => return error.reply(),
     };
     let _active = Active::new(tenant);
     let mut ready = Vec::with_capacity(entries.len());
     for row in entries {
-        let bytes = body.exact(row.size).await?;
-        ready.push((
-            row.id.to_string(),
-            stockhouse_proto::Sha256::digest(&bytes),
-            row.size as u64,
-        ));
+        let wire = body.exact(row.wire_size).await?;
+        let id = row.id.to_string();
+        let declared = tenant
+            .lookup(&tenant.data().state, &id)
+            .is_some_and(|upload| upload.decl.integrity().size == row.size as u64);
+        let digest = if declared {
+            crate::decode::payload(wire, row.size)
+                .map(|bytes| stockhouse_proto::Sha256::digest(&bytes))
+        } else {
+            None
+        };
+        ready.push((id, digest, row.size as u64));
     }
     if let Some(status) = excess(body).await? {
         return trailing(status);
@@ -161,7 +178,7 @@ async fn small(tenant: &Tenant, body: &mut Body) -> Reply {
         .map(|(id, digest, size)| {
             let valid = tenant.lookup(&next, &id).is_some_and(|upload| {
                 let expected = upload.decl.integrity();
-                expected.size == size && expected.hash == digest
+                expected.size == size && Some(expected.hash) == digest
             });
             let mut result = finish_nar(tenant, &mut next, &id, valid, true, false);
             result["id"] = json!(id);

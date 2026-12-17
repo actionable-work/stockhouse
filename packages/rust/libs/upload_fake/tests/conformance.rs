@@ -644,3 +644,118 @@ fn asynchronous_verification_failure_is_returned_without_a_second_rebuild() {
     assert_eq!(test.ids(1, "v2/status", id)["error"], "verification_failed");
     assert_eq!(test.server().content_reads(1), 1);
 }
+
+fn compressed(bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![0; bytes.len() - 1];
+    // SAFETY: live, separate slices with their actual capacities.
+    let len = unsafe {
+        zstd_sys::ZSTD_compress(
+            out.as_mut_ptr().cast(),
+            out.len(),
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            3,
+        )
+    };
+    assert!(len < bytes.len());
+    out.truncate(len);
+    out
+}
+
+fn mixed(header: stockhouse_wire_v3::FramedHeader, wire: Vec<Vec<u8>>) -> Vec<u8> {
+    let mut body = vec![];
+    header
+        .reader(wire.into_iter().map(Arc::new).collect())
+        .read_to_end(&mut body)
+        .unwrap();
+    body
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-001"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-014"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-015"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-016"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-017"))]
+#[test]
+fn both_routes_isolate_failed_entries() {
+    let f = Fixture::new();
+    let mut chunks = ChunkBody::new();
+    let mut small = SmallBatch::new();
+    let mut cw = vec![];
+    let mut sw = vec![];
+    let mut ids = vec![];
+    let mut uploads = vec![];
+    for i in 0..5u8 {
+        let data = vec![i; 4096];
+        let archive = nar(&data);
+        let id = ChunkId::of(&data);
+        let upload = UploadId::generate();
+        ids.push(id);
+        uploads.push(upload);
+        let hash = if i == 3 {
+            Sha256::digest(b"wrong")
+        } else {
+            Sha256::digest(&archive)
+        };
+        let size = archive.len() as u64 + u64::from(i == 4);
+        f.declare(1, upload, &format!("mixed-{i}"), hash, size);
+        let (chunk, nar) = match i {
+            0 => (data.clone(), archive.clone()),
+            1 => (vec![0; 14], vec![0; 14]),
+            3 | 4 => (compressed(&[42; 4096]), compressed(&archive)),
+            _ => (compressed(&data), compressed(&archive)),
+        };
+        chunks.push_wire(id, data.len(), chunk.len()).unwrap();
+        small.push_wire(upload, archive.len(), nar.len()).unwrap();
+        cw.push(chunk);
+        sw.push(nar);
+    }
+    let body = mixed(chunks.header().unwrap(), cw);
+    f.call(1, "v3/chunks", body.clone(), 400);
+    assert_eq!(f.missing(1, &ids).as_array().unwrap().len(), 5);
+    f.control(1, "zstd", "");
+    let c = f.call(1, "v3/chunks", body, 200);
+    let n = f.call(1, "v3/nars", mixed(small.header().unwrap(), sw), 200);
+    for i in 0..5 {
+        let status = f.ids(1, "v2/status", uploads[i]);
+        assert_eq!(c["results"][i]["id"], ids[i].to_string());
+        assert_eq!(n["results"][i]["id"], uploads[i].to_string());
+        if i == 0 || i == 2 {
+            assert_eq!(c["results"][i]["state"], "stored");
+            assert_eq!(n["results"][i]["state"], "verified");
+            assert_eq!(status["state"], "verified");
+        } else {
+            assert_eq!(c["results"][i]["error"], "hash_mismatch");
+            assert_eq!(n["results"][i]["error"], "verification_failed");
+            assert_eq!(status["error"], "verification_failed");
+        }
+    }
+    assert_eq!(
+        f.missing(1, &ids),
+        json!([ids[1].to_string(), ids[3].to_string(), ids[4].to_string()])
+    );
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-ZSTD-009"))]
+#[test]
+fn decoded_budget_rejects_the_whole_request_before_storage() {
+    let f = Fixture::new();
+    f.control(1, "zstd", "");
+    let ids = (0..33).map(|i| ChunkId::of(&[i])).collect::<Vec<_>>();
+    let mut rows = vec![json!({"id":ids[0].to_string(),"size":1})];
+    rows.extend(
+        ids[1..]
+            .iter()
+            .map(|id| json!({"id":id.to_string(),"size":1048576,"enc":"zstd","len":1})),
+    );
+    let header = json!({"version":3,"chunks":rows}).to_string();
+    let mut body = (header.len() as u32).to_be_bytes().to_vec();
+    body.extend(header.as_bytes());
+    body.extend([0; 33]);
+    f.call(1, "v3/chunks", body, 400);
+    assert_eq!(f.missing(1, &ids).as_array().unwrap().len(), 33);
+    let mut stream = raw(&f, MAX_V3_BODY + 1);
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 413"));
+}

@@ -142,3 +142,14 @@ type = "event"
 trigger = "`uploader` or `lease` is run with a server base URL that `ServerEndpoint::new` rejects, a credential source that cannot be built or configured, or a `server` credential for another private tier"
 system = "CLI entry point"
 action = "print the error to stderr and return exit status 2 without opening the queue or sending a request"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-CLI-015"
+title = "Show uploader compression costs"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "the user requests --help or uploader --help"
+system = "CLI entry point"
+action = "print usage including approximate level 19 throughput and memory per slot to stdout and return 0"

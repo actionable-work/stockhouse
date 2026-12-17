@@ -281,3 +281,36 @@ fn nar_concurrency_has_a_default_and_inclusive_limits() {
         );
     }
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-001"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-004"))]
+#[test]
+fn compression_effort() {
+    let parse = |field: &str| {
+        UploaderConfig::parse(&server(&format!(
+            "{field}\n[backend.credential]\nsystemd = \"private\"\n"
+        )))
+    };
+    for (field, level) in [
+        ("", 3),
+        ("zstd_level = 0", 0),
+        ("zstd_level = 1", 1),
+        ("zstd_level = 3", 3),
+        ("zstd_level = 19", 19),
+    ] {
+        let BackendConfig::Server(s) = parse(field).unwrap().backend else {
+            panic!()
+        };
+        assert_eq!(s.zstd_level, level);
+    }
+    for n in [-1, 20] {
+        assert_eq!(
+            parse(&format!("zstd_level = {n}")),
+            Err(UploaderConfigError::InvalidLimit("zstd_level"))
+        );
+    }
+    assert!(matches!(
+        parse("zstd_level = \"3\""),
+        Err(UploaderConfigError::Parse(_))
+    ));
+}

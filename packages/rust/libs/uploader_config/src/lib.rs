@@ -95,9 +95,16 @@ pub struct ServerBackendConfig {
     /// Upload protocol preference.
     #[serde(default)]
     pub protocol: ProtocolMode,
+    /// Negotiated v3 effort. Zero forces raw payloads.
+    #[serde(default = "default_zstd_level")]
+    pub zstd_level: i64,
     /// Maximum simultaneous v2 NAR transfers.
     #[serde(default = "default_max_inflight")]
     pub max_inflight_nars: i64,
+}
+
+fn default_zstd_level() -> i64 {
+    3
 }
 
 fn default_max_inflight() -> i64 {
@@ -107,6 +114,7 @@ fn default_max_inflight() -> i64 {
 impl ServerBackendConfig {
     fn check_limits(&self) -> Result<(), UploaderConfigError> {
         let invalid = [
+            ("zstd_level", !(0..=19).contains(&self.zstd_level)),
             (
                 "request_timeout_secs",
                 !(1..=300).contains(&self.request_timeout_secs),

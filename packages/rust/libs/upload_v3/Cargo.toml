@@ -10,6 +10,7 @@ stockhouse-upload-v2.workspace = true
 stockhouse-wire.workspace = true
 stockhouse-wire-v2.workspace = true
 stockhouse-wire-v3.workspace = true
+zstd-sys.workspace = true
 
 [dev-dependencies]
 blake3.workspace = true

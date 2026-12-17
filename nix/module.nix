@@ -230,6 +230,7 @@
     kind = "server";
     base_url = privateTier.url;
     protocol = cfg.uploader.protocol;
+    zstd_level = cfg.uploader.zstdLevel;
     max_inflight_nars = cfg.uploader.maxInflightNars;
     inherit nix;
     credential = privateCredential.toml;
@@ -490,6 +491,11 @@ in {
         type = types.enum ["auto" "v1" "v2" "v3"];
         default = "auto";
         description = "Wire protocol for server uploads and lease renewal. Auto selects the highest version offered by the server.";
+      };
+      zstdLevel = mkOption {
+        type = types.ints.between 0 19;
+        default = 3;
+        description = "Zstd compression level for negotiated v3 uploads. Zero disables compression. At level 19, expect about 2–4 MB/s and 20 MiB of codec memory per active slot.";
       };
       maxInflightNars = mkOption {
         type = types.int;

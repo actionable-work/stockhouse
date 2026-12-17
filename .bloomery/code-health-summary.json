@@ -57,7 +57,7 @@
       "manifest_path": "packages/rust/libs/cli/Cargo.toml",
       "name": "stockhouse-cli",
       "overall_score": 99.08,
-      "sloc": 694,
+      "sloc": 703,
       "subscores": {
         "complexity": 0.71,
         "crateSize": 0.0,
@@ -82,14 +82,14 @@
     {
       "manifest_path": "packages/rust/libs/ingest/Cargo.toml",
       "name": "stockhouse-ingest",
-      "overall_score": 99.52,
-      "sloc": 1488,
+      "overall_score": 99.54,
+      "sloc": 1492,
       "subscores": {
-        "complexity": 0.29,
+        "complexity": 0.27,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.19
+        "size": 0.2
       }
     },
     {
@@ -186,27 +186,27 @@
     {
       "manifest_path": "packages/rust/libs/upload/Cargo.toml",
       "name": "stockhouse-upload",
-      "overall_score": 98.32,
-      "sloc": 1558,
+      "overall_score": 97.73,
+      "sloc": 1588,
       "subscores": {
         "complexity": 0.3,
-        "crateSize": 1.16,
+        "crateSize": 1.76,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.22
+        "size": 0.21
       }
     },
     {
       "manifest_path": "packages/rust/libs/upload_fake/Cargo.toml",
       "name": "stockhouse-upload-fake",
-      "overall_score": 99.55,
-      "sloc": 952,
+      "overall_score": 99.39,
+      "sloc": 1002,
       "subscores": {
-        "complexity": 0.13,
+        "complexity": 0.2,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.32
+        "size": 0.41
       }
     },
     {
@@ -238,34 +238,34 @@
     {
       "manifest_path": "packages/rust/libs/upload_v2/Cargo.toml",
       "name": "stockhouse-upload-v2",
-      "overall_score": 99.58,
-      "sloc": 1500,
+      "overall_score": 99.14,
+      "sloc": 1521,
       "subscores": {
-        "complexity": 0.14,
-        "crateSize": 0.0,
+        "complexity": 0.16,
+        "crateSize": 0.42,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.28
+        "size": 0.29
       }
     },
     {
       "manifest_path": "packages/rust/libs/upload_v3/Cargo.toml",
       "name": "stockhouse-upload-v3",
-      "overall_score": 99.54,
-      "sloc": 1056,
+      "overall_score": 99.5,
+      "sloc": 1187,
       "subscores": {
-        "complexity": 0.24,
+        "complexity": 0.26,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.23
+        "size": 0.24
       }
     },
     {
       "manifest_path": "packages/rust/libs/uploader_config/Cargo.toml",
       "name": "stockhouse-uploader-config",
       "overall_score": 100.0,
-      "sloc": 220,
+      "sloc": 227,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
@@ -290,10 +290,10 @@
     {
       "manifest_path": "packages/rust/libs/wire_v2/Cargo.toml",
       "name": "stockhouse-wire-v2",
-      "overall_score": 99.86,
-      "sloc": 843,
+      "overall_score": 99.87,
+      "sloc": 860,
       "subscores": {
-        "complexity": 0.14,
+        "complexity": 0.13,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
@@ -304,7 +304,7 @@
       "manifest_path": "packages/rust/libs/wire_v3/Cargo.toml",
       "name": "stockhouse-wire-v3",
       "overall_score": 100.0,
-      "sloc": 811,
+      "sloc": 904,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
@@ -314,7 +314,7 @@
       }
     }
   ],
-  "input_digest": "24d01fa86ef18f29726c9759c5565abd4cebbc5b3642c5187377d197fad5f17e",
+  "input_digest": "eecdb35f98c2a3a98d87c5d20867d7df92292c696f2a7426992d385eb31d97fd",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -339,14 +339,14 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 24,
-    "overall_score": 99.57,
-    "sloc": 17855,
+    "overall_score": 99.48,
+    "sloc": 18217,
     "subscores": {
       "complexity": 0.21,
-      "crateSize": 0.1,
+      "crateSize": 0.19,
       "duplication": 0.0,
       "nesting": 0.0,
-      "size": 0.12
+      "size": 0.13
     }
   }
 }

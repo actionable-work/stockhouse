@@ -40,11 +40,18 @@ impl fmt::Display for NegotiationFailure {
     }
 }
 
+struct Cached {
+    endpoint: String,
+    since: u64,
+    version: u16,
+    zstd: bool,
+}
+
 /// Remembers the version selected for one server endpoint.
 pub struct Negotiator {
     mode: ProtocolMode,
     allow_v3: bool,
-    cached: Mutex<Option<(u16, u64)>>,
+    cached: Mutex<Option<Cached>>,
 }
 
 impl Negotiator {
@@ -66,7 +73,15 @@ impl Negotiator {
 
     /// Returns a fresh cached selection or probes using the current credential.
     pub fn version(&self, endpoint: &ServerEndpoint, now: u64) -> Result<u16, NegotiationFailure> {
-        self.select(now, || {
+        self.selection(endpoint, now).map(|s| s.0)
+    }
+    /// Snapshot the version and its zstd offer together.
+    pub fn selection(
+        &self,
+        endpoint: &ServerEndpoint,
+        now: u64,
+    ) -> Result<(u16, bool), NegotiationFailure> {
+        self.select(endpoint.base().as_str(), now, || {
             let mut secret = endpoint
                 .credential()
                 .map_err(NegotiationFailure::Credential)?;
@@ -81,7 +96,8 @@ impl Negotiator {
         now: u64,
         secret: &mut Secret,
     ) -> Result<u16, NegotiationFailure> {
-        self.select(now, || offered(endpoint, secret))
+        self.select(endpoint.base().as_str(), now, || offered(endpoint, secret))
+            .map(|s| s.0)
     }
 
     /// Drops a selection after a v2 route is withdrawn.
@@ -92,28 +108,31 @@ impl Negotiator {
     /// Use v2 for the remainder of the current v3 selection's lifetime.
     pub fn downgrade_v3(&self) {
         if let Some(selection) = self.cached.lock().expect("version cache lock").as_mut()
-            && selection.0 == 3
+            && selection.version == 3
         {
-            selection.0 = 2;
+            selection.version = 2;
+            selection.zstd = false;
         }
     }
 
     fn select(
         &self,
+        endpoint: &str,
         now: u64,
-        probe: impl FnOnce() -> Result<Vec<u16>, NegotiationFailure>,
-    ) -> Result<u16, NegotiationFailure> {
+        probe: impl FnOnce() -> Result<(Vec<u16>, bool), NegotiationFailure>,
+    ) -> Result<(u16, bool), NegotiationFailure> {
         if self.mode == ProtocolMode::V1 {
-            return Ok(1);
+            return Ok((1, false));
         }
         let mut cached = self.cached.lock().expect("version cache lock");
-        if let Some((version, since)) = *cached
-            && now.saturating_sub(since) < PROBE_TTL_SECS
+        if let Some(previous) = cached.as_ref()
+            && previous.endpoint == endpoint
+            && now.saturating_sub(previous.since) < PROBE_TTL_SECS
         {
-            return Ok(version);
+            return Ok((previous.version, previous.zstd));
         }
         *cached = None;
-        let mut offered = probe()?;
+        let (mut offered, zstd) = probe()?;
         if !self.allow_v3 {
             offered.retain(|version| *version <= 2);
         }
@@ -122,12 +141,21 @@ impl Negotiator {
                 (ProtocolMode::V3, VersionError::NotOffered) => NegotiationFailure::V3NotOffered,
                 _ => NegotiationFailure::Version(error),
             })?;
-        *cached = Some((version, now));
-        Ok(version)
+        let zstd = version == 3 && zstd;
+        *cached = Some(Cached {
+            endpoint: endpoint.to_owned(),
+            since: now,
+            version,
+            zstd,
+        });
+        Ok((version, zstd))
     }
 }
 
-fn probe(endpoint: &ServerEndpoint, secret: &Secret) -> Result<ProbeReply, NegotiationFailure> {
+fn probe(
+    endpoint: &ServerEndpoint,
+    secret: &Secret,
+) -> Result<(ProbeReply, bool), NegotiationFailure> {
     let request = endpoint
         .request(Method::GET, probe_path(), secret, endpoint.timeout())
         .map_err(NegotiationFailure::InvalidCredential)?;
@@ -136,20 +164,44 @@ fn probe(endpoint: &ServerEndpoint, secret: &Secret) -> Result<ProbeReply, Negot
         .map_err(NegotiationFailure::Request)
 }
 
-fn offered(endpoint: &ServerEndpoint, secret: &mut Secret) -> Result<Vec<u16>, NegotiationFailure> {
+fn offered(
+    endpoint: &ServerEndpoint,
+    secret: &mut Secret,
+) -> Result<(Vec<u16>, bool), NegotiationFailure> {
     let mut reply = probe(endpoint, secret)?;
-    if reply == ProbeReply::Unauthorized && endpoint.invalidate(secret) {
+    if reply.0 == ProbeReply::Unauthorized && endpoint.invalidate(secret) {
         *secret = endpoint
             .credential()
             .map_err(NegotiationFailure::Credential)?;
         reply = probe(endpoint, secret)?;
     }
-    match reply {
-        ProbeReply::Offered(versions) => Ok(versions),
+    match reply.0 {
+        ProbeReply::Offered(versions) => Ok((versions, reply.1)),
         ProbeReply::Unauthorized => Err(NegotiationFailure::Unauthorized),
         ProbeReply::Busy { retry_after } => Err(NegotiationFailure::Busy(retry_after)),
         ProbeReply::Unavailable { retry_after } => {
             Err(NegotiationFailure::Unavailable(retry_after))
         }
     }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-ZSTD-005"))]
+#[test]
+fn encoding_expires_with_version() {
+    let n = Negotiator::new(ProtocolMode::Auto);
+    let offer = || Ok((vec![2, 3], true));
+    assert_eq!(n.select("a", 0, offer), Ok((3, true)));
+    assert_eq!(n.select("a", 3599, || unreachable!()), Ok((3, true)));
+    assert_eq!(n.select("a", 3600, || Ok((vec![3], false))), Ok((3, false)));
+    assert_eq!(n.select("b", 3600, offer), Ok((3, true)));
+    n.forget();
+    assert_eq!(n.select("a", 3601, offer), Ok((3, true)));
+    n.downgrade_v3();
+    assert_eq!(n.select("a", 3602, || unreachable!()), Ok((2, false)));
+    n.forget();
+    assert_eq!(n.select("a", 3603, || Ok((vec![3], false))), Ok((3, false)));
+    assert_eq!(
+        Negotiator::for_v2(ProtocolMode::Auto).select("a", 0, offer),
+        Ok((2, false))
+    );
 }

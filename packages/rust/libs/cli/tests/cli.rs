@@ -324,3 +324,16 @@ revocation = "https://example.invalid/oauth/revoke"
 mode = "file"
 directory = "@DIR@/auth"
 "#;
+
+#[cfg_attr(any(), bloomery("CLIENT-INTEGRATION-CLI-015"))]
+#[test]
+fn help_explains_level_19_costs() {
+    for args in [&["--help"][..], &["uploader", "--help"]] {
+        let (code, out, err) = cli(args, None);
+        assert_eq!(code, 0);
+        assert!(err.is_empty());
+        assert!(out.contains("zstd_level"));
+        assert!(out.contains("Level 19 uses about 20 MiB per slot"));
+        assert!(out.contains("2–4 MB/s per slot"));
+    }
+}

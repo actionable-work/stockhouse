@@ -1,0 +1,198 @@
+group = "ZSTD"
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-001"
+title = "Default effort is moderate"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "server backend zstd_level is omitted"
+system = "configuration reader"
+action = "select level 3"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-002"
+title = "Zero disables compression"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "zstd_level is zero"
+system = "uploader"
+action = "send base raw bodies without invoking the encoder"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-003"
+title = "Explicit effort is honored"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "compression runs with configured level 1 through 19"
+system = "uploader"
+action = "use that level"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-004"
+title = "Invalid levels are rejected"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "zstd_level is outside 0 through 19"
+system = "configuration reader"
+action = "return UploaderConfigError::InvalidLimit for zstd_level"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-005"
+title = "Offers expire with selection"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "an endpoint selection expires, is invalidated or downgraded"
+system = "negotiator"
+action = "discard its encoding capability for future selections"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-006"
+title = "Groups use one selection"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a group starts"
+system = "uploader"
+action = "bind all attempts to the selected endpoint offer and allow compression only on negotiated v3 framed transfers"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-007"
+title = "Only missing bytes cost CPU"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "chunk presence is known and compression is enabled"
+system = "uploader"
+action = "attempt compression only for distinct missing chunks including recipe pieces"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-008"
+title = "Verification precedes compression"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "small batch compression is enabled"
+system = "uploader"
+action = "attempt compression only on individually verified whole NARs"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-009"
+title = "Compression must save bytes"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "choosing a representation for an eligible entry"
+system = "uploader"
+action = "select every successful strictly smaller frame and retain raw otherwise"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-010"
+title = "Codec failures preserve data"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "encoder setup or encoding fails"
+system = "uploader"
+action = "use the original raw entry"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-011"
+title = "Retries reuse work"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a retained entry is retried in the group"
+system = "uploader"
+action = "reuse its selected bytes without recompression"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-012"
+title = "CPU concurrency follows transfer slots"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "encoding entries"
+system = "uploader"
+action = "run at most one single-threaded encoder per active transfer slot"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-013"
+title = "Candidate memory stays bounded"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "building compressed requests"
+system = "uploader"
+action = "include at most one 1 MiB candidate in the existing 18 MiB chunk or 32 MiB small batch payload budget"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-014"
+title = "Codec memory stays bounded"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "preparing compression"
+system = "uploader"
+action = "limit additional codec workspace to 32 MiB per slot and reuse its arena across entries until the slot finishes"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-015"
+title = "Prepared bodies stream once"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "entry choices are complete"
+system = "uploader"
+action = "finalize lengths and stream the header and retained slices without another dump or a contiguous body copy"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-016"
+title = "Batch admission uses raw sizes"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "adding an entry to an encoding-enabled batch"
+system = "uploader"
+action = "report BatchFull before exceeding the base limits with decoded sizes and worst-case extended header or exhausting the reserved payload budget"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-017"
+title = "Report framed transfer volume"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a v3 frame body is fully streamed"
+system = "uploader"
+action = "add decoded and wire payload bytes to the upload report including retries, counting raw entries as fallbacks only when compression was enabled"
+
+[[requirements]]
+id = "CLIENT-INGEST-ZSTD-018"
+title = "Summarize compression per pass"
+manual = false
+design = "design/zstd.md"
+[requirements.ears]
+type = "event"
+trigger = "a pass attempts uploads"
+system = "worker"
+action = "include raw_bytes, wire_bytes and raw_fallbacks in one INFO summary for the pass"

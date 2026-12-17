@@ -84,5 +84,8 @@ in {
     protocol = "v2";
     maxInflightNars = 16;
   };
-  v3 = upload {protocol = "v3";};
+  v3 = upload {
+    zstdLevel = 19;
+    protocol = "v3";
+  };
 }

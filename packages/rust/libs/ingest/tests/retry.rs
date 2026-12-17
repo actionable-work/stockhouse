@@ -228,7 +228,7 @@ fn logs_only_safe_fields_and_the_actual_schedule() {
     assert_eq!(
         String::from_utf8(log).unwrap(),
         format!(
-            "stockhouse-uploader: WARN hash={hash} route=upload status=none class=transient attempt=1 retry_secs=5\nstockhouse-uploader: ERROR hash={hash} route=upload status=none class=rejected attempt=2 retry_secs=none\n"
+            "stockhouse-uploader: WARN hash={hash} route=upload status=none class=transient attempt=1 retry_secs=5\nstockhouse-uploader: INFO uploaded=0 nar_bytes=0 unknown_sizes=0 raw_bytes=0 wire_bytes=0 raw_fallbacks=0\nstockhouse-uploader: ERROR hash={hash} route=upload status=none class=rejected attempt=2 retry_secs=none\nstockhouse-uploader: INFO uploaded=0 nar_bytes=0 unknown_sizes=0 raw_bytes=0 wire_bytes=0 raw_fallbacks=0\n"
         )
     );
 }

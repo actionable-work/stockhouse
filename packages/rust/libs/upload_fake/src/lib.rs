@@ -1,6 +1,7 @@
 //! Loopback-only fixture for the public Stockhouse upload and lease protocols.
 
 mod complete;
+mod decode;
 mod staging;
 mod v3;
 
@@ -78,6 +79,9 @@ impl Service {
         if verb == "GET" && route == "protocol" {
             tenant.log("requests.log", format_args!("GET protocol - 200"));
             let v2 = self.tenants[0].control("v2-only");
+            if !v2 && tenant.control("zstd") {
+                return json_reply(200, json!({"versions":[1,2,3],"v3_encodings":["zstd"]}));
+            }
             return json_reply(
                 200,
                 json!({"versions": if v2 { vec![1, 2] } else { vec![1, 2, 3] }}),

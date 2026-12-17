@@ -3,6 +3,7 @@
 mod chunked;
 mod complete;
 mod dispatch;
+mod encode;
 mod request;
 mod small;
 mod window;
@@ -13,7 +14,11 @@ use stockhouse_upload::ServerUploader;
 use stockhouse_upload_v2::{SendPath, TransferResult};
 use stockhouse_wire_v2::ProtocolMode;
 
-type PayloadObserver = Arc<dyn Fn(usize) + Send + Sync>;
+#[derive(Clone)]
+struct PayloadObserver {
+    payload: Arc<dyn Fn(usize) + Send + Sync>,
+    encoding: Arc<dyn Fn(u8, usize) + Send + Sync>,
+}
 
 pub struct ServerBackend(stockhouse_upload_v2::ServerBackend);
 
@@ -23,6 +28,11 @@ impl ServerBackend {
             stockhouse_upload_v2::ServerBackend::new(v1, protocol, max_inflight)
                 .with_v3(dispatch::Dispatcher::default()),
         )
+    }
+
+    /// Set effort for negotiated v3 frames. Zero disables compression.
+    pub fn with_zstd_level(self, level: u8) -> Self {
+        Self(self.0.with_zstd_level(level))
     }
 
     /// Stream request warnings before waiting on the server.
@@ -41,8 +51,17 @@ impl ServerBackend {
     /// Reports a conservative bound on live payloads in a transfer slot.
     #[doc(hidden)]
     pub fn with_payload_observer(self, observe: Arc<dyn Fn(usize) + Send + Sync>) -> Self {
+        self.with_observers(observe, Arc::new(|_, _| {}))
+    }
+
+    #[doc(hidden)]
+    pub fn with_observers(
+        self,
+        payload: Arc<dyn Fn(usize) + Send + Sync>,
+        encoding: Arc<dyn Fn(u8, usize) + Send + Sync>,
+    ) -> Self {
         Self(self.0.with_v3(dispatch::Dispatcher {
-            observe: Some(observe),
+            observe: Some(PayloadObserver { payload, encoding }),
         }))
     }
 
