@@ -1,4 +1,5 @@
 [dependencies]
+libc = { workspace = true }
 serde_json = { workspace = true }
 stockhouse-auth = { workspace = true }
 stockhouse-credentials = { workspace = true }

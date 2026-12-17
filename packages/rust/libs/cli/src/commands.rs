@@ -23,6 +23,8 @@ pub(crate) fn dispatch(
     err: &mut dyn Write,
 ) -> u8 {
     match parsed {
+        Parsed::Push { paths, stdin } => crate::push::run(&paths, stdin, err),
+        Parsed::ReceivePush { queue } => crate::push::receive(&queue, out, err),
         Parsed::Version => {
             let _ = writeln!(
                 out,
@@ -54,7 +56,7 @@ pub fn guard_hook<F: FnOnce() + UnwindSafe>(work: F) -> u8 {
     0
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())

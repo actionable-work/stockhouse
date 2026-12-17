@@ -29,7 +29,7 @@ manual = false
 design = "design/ingest.md"
 [requirements.ears]
 type = "event"
-trigger = "an uploader configuration has a relative queue directory, a zero limit, or a backoff base greater than its maximum"
+trigger = "an uploader configuration has a relative queue directory, a zero limit (except a disabled rescan interval with scanner none), or a backoff base greater than its maximum"
 system = "uploader configuration parser"
 action = "return `UploaderConfigError::RelativeQueueDir` or `UploaderConfigError::InvalidLimit` naming the field"
 

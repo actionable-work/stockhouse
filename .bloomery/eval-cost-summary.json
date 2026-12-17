@@ -2,225 +2,242 @@
   "checks": {
     "nix:x86_64-linux:tests:module-auth": {
       "accepted": {},
-      "allocated_bytes": 63128704,
-      "cpu_ms": 395,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 469990
+      "allocated_bytes": 63890208,
+      "cpu_ms": 660,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 470376
     },
     "nix:x86_64-linux:tests:module-auth-invalidation": {
       "accepted": {},
-      "allocated_bytes": 42754576,
-      "cpu_ms": 220,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 241689
+      "allocated_bytes": 41799376,
+      "cpu_ms": 353,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 241756
     },
     "nix:x86_64-linux:tests:module-auth-machine": {
       "accepted": {},
-      "allocated_bytes": 44182976,
-      "cpu_ms": 197,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 257788
+      "allocated_bytes": 42904096,
+      "cpu_ms": 296,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 257995
     },
     "nix:x86_64-linux:tests:module-auth-wrapper": {
       "accepted": {},
-      "allocated_bytes": 123790912,
-      "cpu_ms": 885,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 866055
+      "allocated_bytes": 124820896,
+      "cpu_ms": 1520,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 866211
     },
     "nix:x86_64-linux:tests:module-ingest": {
       "accepted": {},
-      "allocated_bytes": 84910432,
-      "cpu_ms": 561,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 613775
+      "allocated_bytes": 84858320,
+      "cpu_ms": 917,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 613977
     },
     "nix:x86_64-linux:tests:module-lease": {
       "accepted": {},
-      "allocated_bytes": 139057264,
-      "cpu_ms": 1029,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 991535
+      "allocated_bytes": 138793440,
+      "cpu_ms": 1684,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 992017
     },
     "nix:x86_64-linux:tests:module-nixos": {
       "accepted": {
         "allocated_bytes": 1974967856,
         "thunks": 22003480
       },
-      "allocated_bytes": 1964628080,
-      "cpu_ms": 4611,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 21969026
+      "allocated_bytes": 1976442256,
+      "cpu_ms": 9068,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 22100681
     },
     "nix:x86_64-linux:tests:module-proxy": {
       "accepted": {},
-      "allocated_bytes": 61766768,
-      "cpu_ms": 386,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 448351
+      "allocated_bytes": 62815152,
+      "cpu_ms": 652,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 448649
+    },
+    "nix:x86_64-linux:tests:module-push": {
+      "accepted": {},
+      "allocated_bytes": 85274176,
+      "cpu_ms": 784,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 611544
     },
     "nix:x86_64-linux:tests:module-upload": {
       "accepted": {},
-      "allocated_bytes": 86312656,
-      "cpu_ms": 564,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 636104
+      "allocated_bytes": 87757392,
+      "cpu_ms": 1013,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 636614
     },
     "nix:x86_64-linux:tests:module-upload-protocol": {
       "accepted": {},
-      "allocated_bytes": 86984832,
-      "cpu_ms": 609,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 623566
+      "allocated_bytes": 86961456,
+      "cpu_ms": 1047,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 624088
     },
     "nix:x86_64-linux:tests:vm-auth-switch": {
       "accepted": {
         "allocated_bytes": 918963632,
         "thunks": 10401832
       },
-      "allocated_bytes": 918045008,
-      "cpu_ms": 3134,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 10402274
+      "allocated_bytes": 920696352,
+      "cpu_ms": 5290,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 10411582
     },
     "nix:x86_64-linux:tests:vm-durability": {
       "accepted": {
         "allocated_bytes": 441017200,
         "thunks": 4331276
       },
-      "allocated_bytes": 441469888,
-      "cpu_ms": 2120,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4331298
+      "allocated_bytes": 443060912,
+      "cpu_ms": 2741,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4340523
     },
     "nix:x86_64-linux:tests:vm-lease": {
       "accepted": {
         "allocated_bytes": 686129456,
         "thunks": 7440315
       },
-      "allocated_bytes": 687651424,
-      "cpu_ms": 2514,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 7440371
+      "allocated_bytes": 687320608,
+      "cpu_ms": 3890,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 7458782
     },
     "nix:x86_64-linux:tests:vm-lifecycle": {
       "accepted": {
         "allocated_bytes": 681853968,
         "thunks": 7393430
       },
-      "allocated_bytes": 682484032,
-      "cpu_ms": 2606,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 7393474
+      "allocated_bytes": 683146240,
+      "cpu_ms": 4212,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 7411885
     },
     "nix:x86_64-linux:tests:vm-proxy": {
       "accepted": {
         "allocated_bytes": 442159408,
         "thunks": 4331276
       },
-      "allocated_bytes": 441595056,
-      "cpu_ms": 2116,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4331298
+      "allocated_bytes": 442756000,
+      "cpu_ms": 3096,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4340523
+    },
+    "nix:x86_64-linux:tests:vm-push": {
+      "accepted": {
+        "allocated_bytes": 441506128,
+        "thunks": 4345445
+      },
+      "allocated_bytes": 443022496,
+      "cpu_ms": 3410,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4345521
     },
     "nix:x86_64-linux:tests:vm-refresh": {
       "accepted": {
         "allocated_bytes": 442826928,
         "thunks": 4342019
       },
-      "allocated_bytes": 441969776,
-      "cpu_ms": 2164,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4346958
+      "allocated_bytes": 444637920,
+      "cpu_ms": 3500,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4356183
     },
     "nix:x86_64-linux:tests:vm-signin": {
       "accepted": {
         "allocated_bytes": 441776064,
         "thunks": 4342019
       },
-      "allocated_bytes": 442631808,
-      "cpu_ms": 2055,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4346958
+      "allocated_bytes": 443782864,
+      "cpu_ms": 3377,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4356183
     },
     "nix:x86_64-linux:tests:vm-substitution": {
       "accepted": {
         "allocated_bytes": 440081840,
         "thunks": 4331276
       },
-      "allocated_bytes": 441961328,
-      "cpu_ms": 2141,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4331298
+      "allocated_bytes": 441512592,
+      "cpu_ms": 2310,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4340523
     },
     "nix:x86_64-linux:tests:vm-upload": {
       "accepted": {
         "allocated_bytes": 443845344,
         "thunks": 4356490
       },
-      "allocated_bytes": 444986112,
-      "cpu_ms": 2020,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4356518
+      "allocated_bytes": 444776720,
+      "cpu_ms": 2950,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4365743
     },
     "nix:x86_64-linux:tests:vm-upload-recovery": {
       "accepted": {
         "allocated_bytes": 443237712,
         "thunks": 4356490
       },
-      "allocated_bytes": 442312688,
-      "cpu_ms": 2075,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4356518
+      "allocated_bytes": 443722096,
+      "cpu_ms": 3593,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4365743
     },
     "nix:x86_64-linux:tests:vm-upload-v2": {
       "accepted": {
         "allocated_bytes": 685703984,
         "thunks": 7439283
       },
-      "allocated_bytes": 686783488,
-      "cpu_ms": 2584,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 7439339
+      "allocated_bytes": 688034976,
+      "cpu_ms": 4831,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 7457750
     },
     "nix:x86_64-linux:tests:vm-upload-v2-recovery": {
       "accepted": {
         "allocated_bytes": 442880528,
         "thunks": 4356490
       },
-      "allocated_bytes": 443198272,
-      "cpu_ms": 2075,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4356518
+      "allocated_bytes": 445121232,
+      "cpu_ms": 3670,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4365743
     },
     "nix:x86_64-linux:tests:vm-upload-v3": {
       "accepted": {
         "allocated_bytes": 443196784,
         "thunks": 4356946
       },
-      "allocated_bytes": 443208960,
-      "cpu_ms": 2036,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4356974
+      "allocated_bytes": 443894336,
+      "cpu_ms": 3492,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4366199
     },
     "nix:x86_64-linux:tests:vm-upload-v3-recovery": {
       "accepted": {
         "allocated_bytes": 443033200,
         "thunks": 4356946
       },
-      "allocated_bytes": 442988848,
-      "cpu_ms": 2088,
-      "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-      "thunks": 4356974
+      "allocated_bytes": 443947616,
+      "cpu_ms": 3599,
+      "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+      "thunks": 4366199
     }
   },
   "plans": {
     "x86_64-linux": {
-      "47c300c14f3d2c972464cf930f2bd80a6c33d4b5fe0e5b5fe961b39284aad8a4": {
-        "allocated_bytes": 6615352560,
-        "cpu_ms": 24808,
-        "inputs": "998d0a744fe14bee50b571aacb64627eaa350789fd61336004b7753602551bbd",
-        "thunks": 80227501
+      "b562fd6cb13a9995c34460cbdea3e5c1ad6b333a2b7f309ad85a2f60e80ac3fa": {
+        "allocated_bytes": 6874524144,
+        "cpu_ms": 40113,
+        "inputs": "be5ccffc1944865575cf7f1de96332cea8a6f1fcd5439c2934c0255b4dd19974",
+        "thunks": 83530060
       }
     }
   },

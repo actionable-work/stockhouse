@@ -56,14 +56,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/Cargo.toml",
       "name": "stockhouse-cli",
-      "overall_score": 99.16,
-      "sloc": 505,
+      "overall_score": 99.08,
+      "sloc": 694,
       "subscores": {
-        "complexity": 0.68,
+        "complexity": 0.71,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.16
+        "size": 0.22
       }
     },
     {
@@ -82,10 +82,10 @@
     {
       "manifest_path": "packages/rust/libs/ingest/Cargo.toml",
       "name": "stockhouse-ingest",
-      "overall_score": 99.55,
+      "overall_score": 99.52,
       "sloc": 1488,
       "subscores": {
-        "complexity": 0.27,
+        "complexity": 0.29,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
@@ -265,7 +265,7 @@
       "manifest_path": "packages/rust/libs/uploader_config/Cargo.toml",
       "name": "stockhouse-uploader-config",
       "overall_score": 100.0,
-      "sloc": 217,
+      "sloc": 220,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
@@ -314,7 +314,7 @@
       }
     }
   ],
-  "input_digest": "a9bce6dcd332c1538ad44f9825fc619af6ec350d1a386e2ac05b5cf56926c066",
+  "input_digest": "24d01fa86ef18f29726c9759c5565abd4cebbc5b3642c5187377d197fad5f17e",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -339,10 +339,10 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 24,
-    "overall_score": 99.58,
-    "sloc": 17663,
+    "overall_score": 99.57,
+    "sloc": 17855,
     "subscores": {
-      "complexity": 0.2,
+      "complexity": 0.21,
       "crateSize": 0.1,
       "duplication": 0.0,
       "nesting": 0.0,

@@ -1320,6 +1320,7 @@ dependencies = [
 name = "stockhouse-cli"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "reqwest",
  "serde_json",
  "stockhouse-auth",

@@ -245,6 +245,7 @@
   };
   leaseSlots = map (e: e.slot) cfg.lease.extraSlots;
 
+  explicit = cfg.uploader.mode == "explicit";
   uploaderConfig = toml.generate "stockhouse-uploader.toml" {
     version = 1;
     queue_dir = cfg.uploader.queueDir;
@@ -254,7 +255,10 @@
     backoff_base_secs = cfg.uploader.backoffBase;
     backoff_max_secs = cfg.uploader.backoffMax;
     poll_interval_secs = cfg.uploader.pollInterval;
-    rescan_interval_secs = cfg.uploader.rescanInterval;
+    rescan_interval_secs =
+      if explicit
+      then 0
+      else cfg.uploader.rescanInterval;
     backend =
       if cfg.uploader.backend == "nix-copy"
       then {
@@ -266,7 +270,7 @@
       then serverBackend
       else {kind = "deferred";};
     scanner =
-      if cfg.uploader.scanner == "nix-path-info"
+      if !explicit && cfg.uploader.scanner == "nix-path-info"
       then {
         kind = "nix-path-info";
         inherit nix;
@@ -442,6 +446,16 @@ in {
 
     uploader = {
       enable = mkEnableOption "the Stockhouse post-build ingestion uploader";
+      mode = mkOption {
+        type = types.enum ["all" "explicit"];
+        default = "all";
+        description = "In all mode use the configured hook and rescans. Explicit mode disables both and accepts new work only from stockhouse push.";
+      };
+      pushUsers = mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "Local users allowed to enqueue store paths through the stockhouse-push group in either mode.";
+      };
       queueDir = mkOption {
         type = types.str;
         default = "/var/lib/stockhouse/queue";
@@ -693,7 +707,42 @@ in {
           };
       };
 
-      nix.settings.post-build-hook = mkIf cfg.uploader.configureHook hookScript;
+      nix.settings.post-build-hook = mkIf (!explicit && cfg.uploader.configureHook) hookScript;
+
+      environment.systemPackages = [cfg.package];
+      users.groups.stockhouse-push.members = cfg.uploader.pushUsers;
+      systemd.sockets.stockhouse-push = {
+        wantedBy = ["sockets.target"];
+        socketConfig = {
+          ListenStream = "/run/stockhouse-push.sock";
+          SocketUser = "root";
+          SocketGroup = "stockhouse-push";
+          SocketMode = "0660";
+          Accept = true;
+          MaxConnections = 8;
+          Backlog = 16;
+          RemoveOnStop = true;
+        };
+      };
+      systemd.services."stockhouse-push@" = {
+        description = "Enqueue explicit Stockhouse outputs";
+        serviceConfig =
+          hardening
+          // {
+            User = "stockhouse";
+            Group = "stockhouse";
+            ReadWritePaths = [cfg.uploader.queueDir];
+            StandardInput = "socket";
+            StandardOutput = "inherit";
+            StandardError = "journal";
+            PrivateNetwork = true;
+            RestrictAddressFamilies = ["AF_UNIX"];
+            MemoryMax = "32M";
+            TasksMax = 4;
+            RuntimeMaxSec = 30;
+            ExecStart = "${cfg.package}/bin/stockhouse receive-push --queue ${lib.escapeShellArg cfg.uploader.queueDir}";
+          };
+      };
     })
 
     (mkIf (cfg.uploader.enable && cfg.lease.enable && isServer) {

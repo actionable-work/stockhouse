@@ -16,6 +16,7 @@ crates with their own component tests.
 | --- | --- | --- |
 | `proxy --config <file>` | run the substitution proxy | 2 on configuration error, 1 on serve error |
 | `uploader --config <file> [--once]` | create the queue and run uploader passes (one with `--once`) | 2 on configuration error, 1 on queue error |
+| `push [PATH...] [--stdin]` | submit selected outputs | 0 on acceptance, 1 on input or queue failure |
 | `post-build-hook --queue <dir>` | run the post-build hook | always 0 |
 | `status --queue <dir>` | print queue status as one JSON object | 1 if the queue cannot be opened |
 | `status --config <auth.toml>` | print the [session status](../../CREDS/design/oauth.md#status) as one JSON object | 0 when signed in, 1 otherwise, 2 on configuration error |
@@ -83,7 +84,7 @@ Behavior:
   `ExecStart = stockhouse uploader --config <generated TOML>`.
 - `uploader.enable` defaults to false. With the default `deferred` backend,
   records stay pending until a backend (normally `server`) is configured.
-- With `configureHook`, `nix.settings.post-build-hook` is a store script that
+- In all mode with `configureHook`, `nix.settings.post-build-hook` is a store script that
   runs `stockhouse post-build-hook --queue <queueDir> || true`; the capacity
   comes from the queue's `LIMITS`.
 - `backoffBase` and `backoffMax` become `backoff_base_secs` and
@@ -477,3 +478,22 @@ completion `202 verifying` with `Retry-After: 1`.
   the fake does not yet hold. `verifying-once` makes the client repeat the
   completion once and complete without another chunk upload.
 
+
+## Upload selection
+
+CLIENT-INTEGRATION-MODULE-031 through CLIENT-INTEGRATION-MODULE-034 and
+CLIENT-INTEGRATION-VM-043 through CLIENT-INTEGRATION-VM-044 cover all
+(default) and explicit modes. Explicit overrides configureHook and scanner,
+sets the interval to zero and leaves pending work intact. Both modes expose
+/run/stockhouse-push.sock under root-controlled /run. systemd accepts
+connections as root:stockhouse-push 0660 with backlog 16, eight active
+connections and 30 seconds per instance. The stockhouse service receives
+only the connected stream and configured queue location, without uploader
+credentials. pushUsers grants group membership. Install stockhouse on the
+system PATH. Group members may select any valid local output and consume
+queue capacity, but cannot supply queue files or write the queue directly.
+
+CLIENT-INTEGRATION-MODULE-035 and CLIENT-INTEGRATION-MODULE-036 isolate
+each receiver in a private network namespace with AF_UNIX only, 32 MiB
+of memory and four tasks. Route stderr to the journal separately from
+the socket reply.

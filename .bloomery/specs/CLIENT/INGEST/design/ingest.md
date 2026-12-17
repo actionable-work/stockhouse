@@ -1024,7 +1024,7 @@ activation.
 ## Rescan reconciliation
 
 The hook can miss paths, for example on overflow, when the queue is
-unavailable, or before the hook was installed. A rescan runs when an overflow
+unavailable, or before the hook was installed. With a positive interval, a rescan runs when an overflow
 marker exists and `pending/` has free capacity, and every
 `rescan_interval_secs`:
 
@@ -1089,7 +1089,7 @@ kind = "nix-path-info"       # or "none"; optional nix
 
 Errors (`UploaderConfigError`): `Parse` (syntax, unknown field),
 `UnsupportedVersion`, `RelativeQueueDir`, `InvalidLimit { field }` (a zero
-limit, or base greater than max backoff) and `UnsupportedDestination`
+limit except the disabled interval with scanner none, or base greater than max backoff) and `UnsupportedDestination`
 (`nix-copy` without an absolute `file://` destination).
 
 The `server` backend:
@@ -1168,3 +1168,24 @@ A transfer 429 starts or extends a backend-wide 60 second monotonic window.
 Admit at most half the configured slots (floor, minimum one) during it.
 Existing work drains normally. Recheck on dispatch and retain staging-full
 serialization independently.
+
+## Explicit submission
+
+CLIENT-INGEST-PUSH-001 through CLIENT-INGEST-PUSH-008 use a local Unix
+stream. Send 1–1024 LF-delimited store paths of at most 256 bytes each,
+then half-close. Accept a final unterminated line. Reject LF within individual arguments. Bound reads on both
+sides. The queue owner validates the whole batch using StorePath and
+lstat under the trusted store, rejecting symlinks. Never open a path
+supplied by the client or resolve aliases. Only validated hashes enter
+queue filenames. GC after validation has the normal missing-output handling.
+Serialize push producers with an exclusive advisory lock on a private 0600 tmp/.push-lock after
+reading input. Use Queue::open and Producer::enqueue with overflow recording.
+Reply with one status line, ok only after all entries succeed. Queue failures
+can leave an accepted prefix. Retrying is idempotent. Upload and closure
+selection stay unchanged. A zero interval is valid only with scanner none
+and bypasses all worker rescan scheduling, retaining overflow evidence.
+
+CLIENT-INGEST-PUSH-009 reads SO_PEERCRED from the accepted stdin socket
+before processing. Fail closed if the UID is unavailable. Before replying,
+write one stderr line with the UID, entries read through the first error
+and a fixed accepted or rejected outcome. Never log request text.

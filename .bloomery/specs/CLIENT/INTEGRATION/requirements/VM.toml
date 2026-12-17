@@ -461,3 +461,25 @@ type = "event"
 trigger = "root runs stockhouse-auth status before either service starts with a missing custom store directory outside /var/lib"
 system = "installed client"
 action = "prepare the configured directory as 0700 stockhouse:stockhouse and report signed-out status successfully"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-043"
+title = "Explicit builds need a push"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "two independent outputs are built in explicit mode and a push group member submits one"
+system = "installed client"
+action = "leave nix.conf without a post-build hook and upload only the selected output even after restart with overflow"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-044"
+title = "Push access does not grant queue writes"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "a nonmember attempts to push and a member attempts to write queue files"
+system = "installed client"
+action = "deny both operations"

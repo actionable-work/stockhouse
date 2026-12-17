@@ -27,6 +27,7 @@
     systemd = {
       package = mkOption {default = pkgs.systemd;};
       services = mkOption {type = types.attrsOf unit;};
+      sockets = mkOption {type = types.attrsOf unit;};
       timers = mkOption {type = types.attrsOf unit;};
       tmpfiles.rules = mkOption {type = types.listOf types.str;};
     };

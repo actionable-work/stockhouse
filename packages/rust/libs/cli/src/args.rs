@@ -4,6 +4,10 @@ use std::path::PathBuf;
 /// A parsed command line.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Parsed {
+    /// Submit explicit store paths.
+    Push { paths: Vec<String>, stdin: bool },
+    /// Handle a systemd-accepted push connection.
+    ReceivePush { queue: PathBuf },
     /// `proxy --config <file>`.
     Proxy { config: PathBuf },
     /// `uploader --config <file> [--once]`.
@@ -85,6 +89,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, UsageError> {
     let (command, rest) = args.split_first().ok_or(UsageError::MissingCommand)?;
     let config = || flags(rest, "--config", None).map(|(config, _)| config);
     match command.as_str() {
+        "push" => push(rest),
+        "receive-push" => Ok(Parsed::ReceivePush {
+            queue: flags(rest, "--queue", None)?.0,
+        }),
         "proxy" => Ok(Parsed::Proxy { config: config()? }),
         "uploader" => {
             let (config, once) = flags(rest, "--config", Some("--once"))?;
@@ -118,4 +126,19 @@ fn status(rest: &[String]) -> Result<Parsed, UsageError> {
     Ok(Parsed::Status {
         queue: flags(rest, "--queue", None)?.0,
     })
+}
+
+fn push(rest: &[String]) -> Result<Parsed, UsageError> {
+    let mut paths = Vec::new();
+    let mut stdin = false;
+    for arg in rest {
+        if arg == "--stdin" && !stdin {
+            stdin = true;
+        } else if arg.starts_with('-') {
+            return Err(UsageError::UnknownFlag(flag_name(arg)));
+        } else {
+            paths.push(arg.clone());
+        }
+    }
+    Ok(Parsed::Push { paths, stdin })
 }

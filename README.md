@@ -24,7 +24,7 @@ not part of this release.
   NAR is uncompressed, and otherwise passes it through. Nix then checks the
   signed NAR hash. The proxy never sends private credentials to the public
   upstream.
-- **Post-build ingestion**: the Nix post-build hook adds each built path to a
+- **Post-build ingestion**: by default the Nix post-build hook adds each built path to a
   durable, bounded queue and returns at once. A separate uploader drains the
   queue, retrying with backoff. When the queue is full it reports the
   overflow, then rescans the local store to recover any paths it dropped.
@@ -40,7 +40,7 @@ not part of this release.
   `stockhouse-auth logout`. A revoked or signed-out machine gets errors from
   the private cache, never misses.
 - **Server upload and leases**: with `uploader.backend = "server"` the
-  uploader uploads each built path's closure to the private cache, references
+  uploader uploads each queued path's closure to the private cache, references
   first, skipping what the server already holds. In `auto`, a server
   offering protocol v3 receives large NARs as resumable content-addressed
   chunks and small NARs in batches. The uploader keeps each path's upload
@@ -115,6 +115,33 @@ Add the flake to a NixOS configuration:
   };
 }
 ```
+
+## Choose which outputs to upload
+
+The default uploader mode, `"all"`, keeps the post-build hook and store
+rescans. To let a build tool select outputs, keep your backend configuration
+and set these NixOS options.
+
+```nix
+services.stockhouse.uploader = {
+  enable = true;
+  mode = "explicit";
+  pushUsers = [ "builder" ];
+};
+```
+
+Explicit mode disables the hook and all rescans. After a fresh login,
+members of `stockhouse-push` can run `stockhouse push` with their build
+outputs in either mode.
+
+```sh
+stockhouse push "$out" "$dev"
+# Or read one store path per line from a successful build.
+nix build --no-link --print-out-paths > outputs.txt && stockhouse push --stdin < outputs.txt
+```
+
+Success confirms queue acceptance or a known pending or uploaded path.
+Uploads run asynchronously. See [module options and retry guidance](docs/CLIENT_PUSH.md).
 
 ## Develop
 
