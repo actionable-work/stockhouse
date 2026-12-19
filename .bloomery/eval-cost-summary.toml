@@ -1,0 +1,67 @@
+schema_version = 2
+
+[checks."nix:x86_64-linux:tests:module-nixos"]
+allocated_bytes = 1974967856
+thunks = 22003480
+
+[checks."nix:x86_64-linux:tests:vm-auth-switch"]
+allocated_bytes = 918963632
+thunks = 10401832
+
+[checks."nix:x86_64-linux:tests:vm-durability"]
+allocated_bytes = 441017200
+thunks = 4331276
+
+[checks."nix:x86_64-linux:tests:vm-lease"]
+allocated_bytes = 686129456
+thunks = 7440315
+
+[checks."nix:x86_64-linux:tests:vm-lifecycle"]
+allocated_bytes = 681853968
+thunks = 7393430
+
+[checks."nix:x86_64-linux:tests:vm-proxy"]
+allocated_bytes = 442159408
+thunks = 4331276
+
+[checks."nix:x86_64-linux:tests:vm-push"]
+allocated_bytes = 441506128
+thunks = 4345445
+
+[checks."nix:x86_64-linux:tests:vm-refresh"]
+allocated_bytes = 442826928
+thunks = 4342019
+
+[checks."nix:x86_64-linux:tests:vm-signin"]
+allocated_bytes = 441776064
+thunks = 4342019
+
+[checks."nix:x86_64-linux:tests:vm-substitution"]
+allocated_bytes = 440081840
+thunks = 4331276
+
+[checks."nix:x86_64-linux:tests:vm-upload"]
+allocated_bytes = 443845344
+thunks = 4356490
+
+[checks."nix:x86_64-linux:tests:vm-upload-recovery"]
+allocated_bytes = 443237712
+thunks = 4356490
+
+[checks."nix:x86_64-linux:tests:vm-upload-v2"]
+allocated_bytes = 685703984
+thunks = 7439283
+
+[checks."nix:x86_64-linux:tests:vm-upload-v2-recovery"]
+allocated_bytes = 442880528
+thunks = 4356490
+
+[checks."nix:x86_64-linux:tests:vm-upload-v3"]
+allocated_bytes = 443196784
+thunks = 4356946
+
+[checks."nix:x86_64-linux:tests:vm-upload-v3-recovery"]
+allocated_bytes = 443033200
+thunks = 4356946
+
+# end

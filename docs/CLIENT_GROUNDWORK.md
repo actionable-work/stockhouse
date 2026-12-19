@@ -21,7 +21,7 @@ behavior below is an EARS requirement there and is traced to a test.
 - `nix develop . --command bloomery check`: specs, traceability, per-crate
   test, clippy, doc and doctest checks, bans, licenses, vulnerabilities,
   `noDefaultFeatures`, lock freshness and code health. The baseline is
-  committed in `.bloomery/code-health-summary.json`.
+  committed in `.bloomery/code-health-summary.toml`.
 - `nix flake check`: includes the module evaluation checks
   `tests:module-{proxy,ingest}` and four NixOS VM stories
   (`tests:vm-{proxy,substitution,durability,lifecycle}-nix-{2_34,2_31}`), each
