@@ -83,7 +83,7 @@ Use the Nix shell from `flake.nix`. Run Bloomery natively, never through
 - `nix fmt` formats Rust, TOML, Nix and shell files.
 - `nix develop . --command bloomery check` validates specs, builds, tests,
   slow waits, yanked versions, code health, durations and Nix evaluation costs.
-  Review and commit rewritten `.bloomery/*-summary.json` files. Reserve
+  Review and commit rewritten `.bloomery/*-summary.toml` files. Reserve
   `--no-write` for read-only inspection.
 - Initialize budgets on a new CI system with
   `bloomery check --init-durations --init-eval-costs`. This rebuilds cached

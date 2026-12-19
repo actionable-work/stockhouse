@@ -1,4 +1,4 @@
-version = 3
+version = 4
 
 [build]
 cargoLock = "Cargo.lock"
@@ -38,7 +38,7 @@ allow = []
 enable = true
 
 [checks.codeHealth]
-baseline = ".bloomery/code-health-summary.json"
+baseline = ".bloomery/code-health-summary.toml"
 crateSlocLimit = 1500
 cyclomaticLimit = 10
 duplicateMinTokens = 64
@@ -99,7 +99,7 @@ requireCrateOwnership = false
 untiedTests = "report"
 
 [checks.testDuration]
-baseline = ".bloomery/test-duration-summary.json"
+baseline = ".bloomery/test-duration-summary.toml"
 binaryMs = 15000
 checkMs = 180000
 enable = true

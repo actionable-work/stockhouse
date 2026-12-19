@@ -1,0 +1,96 @@
+algorithm_version = 2
+schema_version = 5
+workspace = 9948
+
+[crates."packages/rust/bins/stockhouse-upload-fake/"]
+floor = 10000
+
+[crates."packages/rust/bins/stockhouse/"]
+floor = 10000
+
+[crates."packages/rust/libs/auth/"]
+floor = 9984
+
+[crates."packages/rust/libs/chunk/"]
+floor = 9942
+
+[crates."packages/rust/libs/cli/"]
+floor = 9908
+
+[crates."packages/rust/libs/credentials/"]
+floor = 9823
+
+[crates."packages/rust/libs/ingest/"]
+floor = 9954
+
+[crates."packages/rust/libs/lease/"]
+floor = 9975
+
+[crates."packages/rust/libs/oauth_fake/"]
+floor = 10000
+
+[crates."packages/rust/libs/proto/"]
+floor = 9996
+
+[crates."packages/rust/libs/proxy/"]
+floor = 9995
+
+[crates."packages/rust/libs/signin/"]
+floor = 9994
+
+[crates."packages/rust/libs/test_support/"]
+floor = 9974
+
+[crates."packages/rust/libs/token_store/"]
+floor = 9989
+
+[crates."packages/rust/libs/upload/"]
+floor = 9773
+
+[crates."packages/rust/libs/upload_fake/"]
+floor = 9939
+
+[crates."packages/rust/libs/upload_fake_core/"]
+floor = 9977
+
+[crates."packages/rust/libs/upload_stream/"]
+floor = 10000
+
+[crates."packages/rust/libs/upload_v2/"]
+floor = 9914
+
+[crates."packages/rust/libs/upload_v3/"]
+floor = 9950
+
+[crates."packages/rust/libs/uploader_config/"]
+floor = 10000
+
+[crates."packages/rust/libs/wire/"]
+floor = 9987
+
+[crates."packages/rust/libs/wire_v2/"]
+floor = 9987
+
+[crates."packages/rust/libs/wire_v3/"]
+floor = 10000
+
+[policy.scoring]
+crateSlocLimit = 1500
+cyclomaticLimit = 10
+duplicateMinTokens = 64
+duplicationFreeRatio = 0.02
+functionTokensLimit = 250
+nestingLimit = 4
+
+[policy.scoring.weights]
+complexity = 25.0
+crateSize = 30.0
+duplication = 15.0
+nesting = 10.0
+size = 20.0
+
+[policy.selection]
+manifest = "Cargo.toml"
+members = "all"
+
+# end
