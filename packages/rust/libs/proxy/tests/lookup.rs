@@ -371,8 +371,11 @@ async fn head_narinfo_follows_get() {
     }
 }
 
+// A controlled clock: the fixture's 3 s delay and the 1 s read deadline are
+// virtual seconds, auto-advanced while every task waits, so the timeout fires
+// deterministically without a real sleep.
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-LOOKUP-017"))]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn slow_upstreams_time_out() {
     let t = three("").await;
     let hash = hash_for("slow");
@@ -384,4 +387,73 @@ async fn slow_upstreams_time_out() {
         },
     );
     assert_stops(&t, &format!("/{hash}.narinfo"), 503, "unavailable").await;
+}
+
+/// A first byte later than the connect timeout but within the read timeout
+/// still succeeds: connect governs only connection establishment. The 2 s
+/// delays are virtual on the paused clock.
+#[cfg_attr(any(), bloomery("CLIENT-PROXY-LOOKUP-018"))]
+#[tokio::test(start_paused = true)]
+async fn slow_first_byte_within_read_timeout_succeeds() {
+    let journal = journal();
+    let private = Fixture::start("private", &journal).await;
+    let proxy = Proxy::start(&config_timeouts(
+        &[("private", tier(&private.url, ""))],
+        "connect_timeout_secs = 1\nread_timeout_secs = 30",
+    ))
+    .await;
+    let entry = Entry::new("slow-start", b"nar bytes");
+    // The narinfo itself arrives after 2 s, beyond the 1 s connect timeout.
+    private.set(
+        &entry.narinfo_path(),
+        Reply {
+            delay: Duration::from_secs(2),
+            ..Reply::ok(entry.narinfo_text())
+        },
+    );
+    let (status, body) = proxy.get(&format!("/{}", entry.narinfo_path())).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        NarInfo::parse(&body).unwrap().store_path,
+        entry.info.store_path
+    );
+    // And a NAR stream whose first byte is equally slow streams through.
+    private.set(
+        &entry.nar_url,
+        Reply {
+            delay: Duration::from_secs(2),
+            ..Reply::ok(entry.nar.clone())
+        },
+    );
+    let route = format!("/nar/private/{}/{}", entry.hash, entry.nar_url);
+    assert_eq!(proxy.get(&route).await, (200, entry.nar.clone()));
+}
+
+/// An unreachable upstream fails within the connect timeout even though the
+/// read timeout is long. 192.0.2.0/24 is TEST-NET-1 (RFC 5737), never
+/// assigned: the paused clock advances the 1 s connect deadline while the
+/// socket waits, so no real time passes.
+#[cfg_attr(any(), bloomery("CLIENT-PROXY-LOOKUP-019"))]
+#[tokio::test(start_paused = true)]
+async fn unreachable_upstream_fails_within_connect_timeout() {
+    let proxy = Proxy::start(&config_timeouts(
+        &[("private", tier("http://192.0.2.1/", ""))],
+        "connect_timeout_secs = 1\nread_timeout_secs = 300",
+    ))
+    .await;
+    let hash = hash_for("nowhere");
+    let start = tokio::time::Instant::now();
+    assert_eq!(proxy.status(&format!("/{hash}.narinfo")).await, 503);
+    // Virtual time: a refused or dropped connection ends by the connect
+    // deadline, never the 300 s read deadline.
+    let elapsed = start.elapsed();
+    assert!(elapsed <= Duration::from_secs(1), "{elapsed:?}");
+    assert!(
+        proxy
+            .log_lines()
+            .iter()
+            .any(|l| l.ends_with("private unavailable")),
+        "{:?}",
+        proxy.log_lines()
+    );
 }

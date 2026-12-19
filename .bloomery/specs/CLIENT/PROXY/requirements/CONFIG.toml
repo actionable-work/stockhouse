@@ -131,3 +131,47 @@ type = "event"
 trigger = "the proxy binds with a `server` credential whose sign-in configuration cannot be loaded or names a `private_tier` that, compared as a parsed normalized URL, differs from the tier's `url`"
 system = "proxy"
 action = "fail with `ServeError::Credential` or `ServeError::CredentialAudience` naming the tier before listening"
+
+[[requirements]]
+id = "CLIENT-PROXY-CONFIG-013"
+title = "The split upstream timeouts default independently"
+manual = false
+design = "design/proxy.md"
+[requirements.ears]
+type = "event"
+trigger = "a proxy configuration is parsed while no timeout key is set"
+system = "proxy configuration parser"
+action = "use a 5 s `connect_timeout` and a 30 s `read_timeout`"
+
+[[requirements]]
+id = "CLIENT-PROXY-CONFIG-014"
+title = "The deprecated alias sets both timeouts"
+manual = false
+design = "design/proxy.md"
+[requirements.ears]
+type = "event"
+trigger = "a proxy configuration sets only `request_timeout_secs`"
+system = "proxy configuration parser"
+action = "set both `connect_timeout` and `read_timeout` to that value, as before"
+
+[[requirements]]
+id = "CLIENT-PROXY-CONFIG-015"
+title = "The alias conflicts with the split timeouts"
+manual = false
+design = "design/proxy.md"
+[requirements.ears]
+type = "event"
+trigger = "a proxy configuration sets `request_timeout_secs` together with `connect_timeout_secs` or `read_timeout_secs`"
+system = "proxy configuration parser"
+action = "return `ConfigError::TimeoutConflict`"
+
+[[requirements]]
+id = "CLIENT-PROXY-CONFIG-016"
+title = "Timeout values outside their range are rejected"
+manual = false
+design = "design/proxy.md"
+[requirements.ears]
+type = "event"
+trigger = "`connect_timeout_secs` is outside 1..=60 or `read_timeout_secs` is outside 1..=300, including through `request_timeout_secs`"
+system = "proxy configuration parser"
+action = "return `ConfigError::InvalidTimeout` naming the field"

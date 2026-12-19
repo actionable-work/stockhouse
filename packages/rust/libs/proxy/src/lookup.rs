@@ -52,10 +52,14 @@ fn build_source(
 }
 
 impl Tier {
-    fn new(config: &TierConfig, timeout: Duration) -> Result<Self, ServeError> {
+    fn new(
+        config: &TierConfig,
+        connect_timeout: Duration,
+        read_timeout: Duration,
+    ) -> Result<Self, ServeError> {
         let upstream = match &config.url {
             TierUrl::File(dir) => Upstream::File(dir.clone()),
-            TierUrl::Http(url) => Upstream::http(url.clone(), timeout)
+            TierUrl::Http(url) => Upstream::http(url.clone(), connect_timeout, read_timeout)
                 .map_err(|e| ServeError::Client(e.to_string()))?,
         };
         let credential = config
@@ -225,7 +229,7 @@ impl Lookup {
         let tiers = config
             .tiers
             .iter()
-            .map(|t| Tier::new(t, config.timeout))
+            .map(|t| Tier::new(t, config.connect_timeout, config.read_timeout))
             .collect::<Result<_, _>>()?;
         Ok(Self { tiers })
     }

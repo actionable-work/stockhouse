@@ -60,12 +60,16 @@ pub(crate) enum Upstream {
 }
 
 impl Upstream {
-    pub(crate) fn http(base: Url, timeout: Duration) -> Result<Self, reqwest::Error> {
+    pub(crate) fn http(
+        base: Url,
+        connect_timeout: Duration,
+        read_timeout: Duration,
+    ) -> Result<Self, reqwest::Error> {
         let mut builder = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
-            .connect_timeout(timeout)
-            .read_timeout(timeout);
+            .connect_timeout(connect_timeout)
+            .read_timeout(read_timeout);
         if base.scheme() == "http" {
             // Cleartext tiers need no trust roots; https tiers use the system verifier.
             builder = builder.tls_certs_only(std::iter::empty::<reqwest::Certificate>());

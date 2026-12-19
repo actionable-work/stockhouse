@@ -18,6 +18,8 @@ base64 = { workspace = true }
 ed25519-dalek = { workspace = true }
 stockhouse-oauth-fake = { workspace = true }
 stockhouse-token-store = { workspace = true }
+# test-util powers the paused clocks in the timeout tests.
+tokio = { features = ["test-util"], workspace = true }
 
 [package]
 edition.workspace = true

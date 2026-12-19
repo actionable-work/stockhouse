@@ -79,7 +79,12 @@ impl Proxy {
 
 /// Builds proxy TOML from tier tables.
 pub fn config(tiers: &[(&str, String)]) -> String {
-    let mut out = String::from("version = 1\nlisten = \"127.0.0.1:0\"\nrequest_timeout_secs = 1\n");
+    config_timeouts(tiers, "request_timeout_secs = 1")
+}
+
+/// Builds proxy TOML with explicit top-level timeout lines.
+pub fn config_timeouts(tiers: &[(&str, String)], timeouts: &str) -> String {
+    let mut out = format!("version = 1\nlisten = \"127.0.0.1:0\"\n{timeouts}\n");
     for (name, body) in tiers {
         out.push_str(&format!("\n[{name}]\n{body}\n"));
     }

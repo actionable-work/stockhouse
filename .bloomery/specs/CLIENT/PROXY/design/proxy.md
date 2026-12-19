@@ -13,7 +13,8 @@ credential value):
 version = 1
 listen = "127.0.0.1:8484"
 priority = 30               # Priority served in our nix-cache-info
-request_timeout_secs = 30   # connect and per-read timeout for upstreams
+connect_timeout_secs = 5    # upstream connection-establishment timeout (1..=60)
+read_timeout_secs = 30      # upstream per-read timeout (1..=300)
 
 [private]                   # optional
 url = "https://cache.example.invalid/org/"
@@ -42,6 +43,15 @@ trusted_keys = ["cache.nixos.org-1:<base64>"]
 | a `file://` tier with a `credential` | `CredentialOnFileTier { tier }` |
 | a credential on `http://` to a host that is not a loopback address | `CleartextCredential { tier }` |
 | a `server` credential on a tier other than `private`, or with a relative path or a `.` or `..` component | `ServerCredential { tier }` |
+| `request_timeout_secs` set together with `connect_timeout_secs` or `read_timeout_secs` | `TimeoutConflict` |
+| `connect_timeout_secs` outside 1..=60, `read_timeout_secs` outside 1..=300 (also via the alias) | `InvalidTimeout(field)` |
+
+The upstream timeouts are split so a deployment can fail fast on a dead tier
+without killing slow streams: `connect_timeout_secs` bounds only connection
+establishment, and `read_timeout_secs` bounds every individual read of a
+narinfo or NAR body, including its first byte. `request_timeout_secs` is a
+deprecated alias that sets both to the same value, as before; combining it
+with either split key is a configuration error.
 
 A `server` credential names the [sign-in configuration](../../CREDS/design/oauth.md#configuration)
 (a non-secret file, normally the module's generated store file). The proxy
@@ -115,8 +125,10 @@ retry. Like every credential and denial error, the outcome is 503, never a
 404 or miss: plain Nix treats a 401 or 404 from a substituter as "not here"
 and may cache that negative answer, so a revoked grant must not look like an
 empty cache.
-Upstream connect and per-read time is limited by `request_timeout_secs`;
-exceeding it is `Unavailable`.
+Upstream connection establishment is limited by `connect_timeout_secs` and
+every read (the first byte included) by `read_timeout_secs`; exceeding either
+is `Unavailable`. A stream that connects quickly but delivers its first byte
+slowly is therefore governed by the read timeout alone.
 
 ## narinfo lookup
 

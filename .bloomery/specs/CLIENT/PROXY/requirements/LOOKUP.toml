@@ -183,6 +183,28 @@ manual = false
 design = "design/proxy.md"
 [requirements.ears]
 type = "event"
-trigger = "an upstream does not complete connection or deliver response data within `request_timeout_secs`"
+trigger = "an upstream does not complete connection within `connect_timeout_secs` or deliver response data within `read_timeout_secs`"
 system = "proxy lookup"
 action = "answer 503 for `ProxyError::Unavailable` naming the tier without falling through"
+
+[[requirements]]
+id = "CLIENT-PROXY-LOOKUP-018"
+title = "A slow first byte within the read timeout succeeds"
+manual = false
+design = "design/proxy.md"
+[requirements.ears]
+type = "event"
+trigger = "a tier connects within `connect_timeout_secs` but its narinfo or NAR body takes longer than `connect_timeout_secs`, and no longer than `read_timeout_secs`, to deliver the first byte"
+system = "proxy lookup"
+action = "serve the resource; the connect timeout does not apply after the connection is established"
+
+[[requirements]]
+id = "CLIENT-PROXY-LOOKUP-019"
+title = "An unreachable upstream fails within the connect timeout"
+manual = false
+design = "design/proxy.md"
+[requirements.ears]
+type = "event"
+trigger = "a tier's address cannot be connected to while `read_timeout_secs` is long"
+system = "proxy lookup"
+action = "answer 503 for `ProxyError::Unavailable` naming the tier within `connect_timeout_secs`, without waiting for the read timeout"

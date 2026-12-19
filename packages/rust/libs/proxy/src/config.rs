@@ -8,7 +8,10 @@ use stockhouse_credentials::CredentialSpec;
 use stockhouse_proto::{PublicKey, TrustedKeys, UnsupportedVersion, check_version};
 
 const DEFAULT_PRIORITY: u32 = 30;
-const DEFAULT_TIMEOUT_SECS: u64 = 30;
+const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 5;
+const DEFAULT_READ_TIMEOUT_SECS: u64 = 30;
+const MAX_CONNECT_TIMEOUT_SECS: u64 = 60;
+const MAX_READ_TIMEOUT_SECS: u64 = 300;
 
 /// The three tiers, in lookup order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -71,6 +74,10 @@ pub enum ConfigError {
     CleartextCredential(TierName),
     /// A `server` credential outside the private tier or with a relative path.
     ServerCredential(TierName),
+    /// The deprecated `request_timeout_secs` was set with a split timeout.
+    TimeoutConflict,
+    /// A timeout in seconds is outside its allowed range.
+    InvalidTimeout(&'static str),
 }
 
 impl fmt::Display for ConfigError {
@@ -104,6 +111,13 @@ impl fmt::Display for ConfigError {
             Self::ServerCredential(t) => write!(
                 f,
                 "proxy configuration: {t} tier cannot use a server credential"
+            ),
+            Self::TimeoutConflict => f.write_str(
+                "proxy configuration: request_timeout_secs cannot be set with connect_timeout_secs or read_timeout_secs",
+            ),
+            Self::InvalidTimeout(field) => write!(
+                f,
+                "proxy configuration: {field} is out of its allowed range"
             ),
         }
     }
@@ -140,8 +154,10 @@ pub struct ProxyConfig {
     pub listen: SocketAddr,
     /// `Priority` served in our nix-cache-info.
     pub priority: u32,
-    /// Upstream connect and per-read timeout.
-    pub timeout: Duration,
+    /// Upstream connection-establishment timeout.
+    pub connect_timeout: Duration,
+    /// Upstream per-read timeout for narinfo and NAR bodies.
+    pub read_timeout: Duration,
     /// Configured tiers in lookup order.
     pub tiers: Vec<TierConfig>,
 }
@@ -152,7 +168,10 @@ struct RawConfig {
     version: u32,
     listen: String,
     priority: Option<u32>,
+    /// Deprecated alias that sets both split timeouts, as before.
     request_timeout_secs: Option<u64>,
+    connect_timeout_secs: Option<u64>,
+    read_timeout_secs: Option<u64>,
     private: Option<RawTier>,
     shared: Option<RawTier>,
     public: Option<RawTier>,
@@ -191,14 +210,53 @@ impl ProxyConfig {
         if tiers.is_empty() {
             return Err(ConfigError::NoTiers);
         }
-        let timeout = Duration::from_secs(raw.request_timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS));
+        if raw.request_timeout_secs.is_some()
+            && (raw.connect_timeout_secs.is_some() || raw.read_timeout_secs.is_some())
+        {
+            return Err(ConfigError::TimeoutConflict);
+        }
+        let connect_timeout = timeout(
+            "connect_timeout_secs",
+            raw.connect_timeout_secs,
+            raw.request_timeout_secs,
+            DEFAULT_CONNECT_TIMEOUT_SECS,
+            MAX_CONNECT_TIMEOUT_SECS,
+        )?;
+        let read_timeout = timeout(
+            "read_timeout_secs",
+            raw.read_timeout_secs,
+            raw.request_timeout_secs,
+            DEFAULT_READ_TIMEOUT_SECS,
+            MAX_READ_TIMEOUT_SECS,
+        )?;
         Ok(Self {
             listen,
             priority: raw.priority.unwrap_or(DEFAULT_PRIORITY),
-            timeout,
+            connect_timeout,
+            read_timeout,
             tiers,
         })
     }
+}
+
+/// One timeout in seconds from the split key, the deprecated alias or the
+/// default, range-checked. A rejected value names the key that set it.
+fn timeout(
+    field: &'static str,
+    split: Option<u64>,
+    alias: Option<u64>,
+    default: u64,
+    max: u64,
+) -> Result<Duration, ConfigError> {
+    let (secs, origin) = match (split, alias) {
+        (Some(secs), _) => (secs, field),
+        (None, Some(alias)) => (alias, "request_timeout_secs"),
+        (None, None) => return Ok(Duration::from_secs(default)),
+    };
+    if !(1..=max).contains(&secs) {
+        return Err(ConfigError::InvalidTimeout(origin));
+    }
+    Ok(Duration::from_secs(secs))
 }
 
 fn tier(name: TierName, raw: RawTier) -> Result<TierConfig, ConfigError> {

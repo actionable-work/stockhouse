@@ -189,6 +189,12 @@
       inherit listen;
       priority = cfg.proxy.priority;
     }
+    // lib.optionalAttrs (cfg.proxy.connectTimeout != null) {
+      connect_timeout_secs = cfg.proxy.connectTimeout;
+    }
+    // lib.optionalAttrs (cfg.proxy.readTimeout != null) {
+      read_timeout_secs = cfg.proxy.readTimeout;
+    }
     // lib.mapAttrs tierConfig tiers);
 
   nix = "${config.nix.package}/bin/nix";
@@ -424,6 +430,26 @@ in {
         type = types.ints.unsigned;
         default = 30;
         description = "Priority advertised in the proxy's nix-cache-info.";
+      };
+      connectTimeout = mkOption {
+        type = types.nullOr (types.ints.between 1 60);
+        default = null;
+        description = ''
+          Seconds allowed to establish a connection to an upstream tier.
+          Unset keeps the proxy default of 5. Lower it for fast failure
+          when a tier is down; slow response bodies are governed by
+          `readTimeout`, not this.
+        '';
+      };
+      readTimeout = mkOption {
+        type = types.nullOr (types.ints.between 1 300);
+        default = null;
+        description = ''
+          Seconds allowed per read while fetching narinfo and NAR bodies
+          from an upstream tier. Unset keeps the proxy default of 30. Slow
+          upstream streams whose first byte takes a while need this, not a
+          longer `connectTimeout`.
+        '';
       };
       narinfoCacheNegativeTtl = mkOption {
         type = types.ints.unsigned;
