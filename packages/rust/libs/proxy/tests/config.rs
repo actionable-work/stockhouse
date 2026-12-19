@@ -27,9 +27,10 @@ fn valid_configuration_loads() {
     );
     let config = parse(&text).unwrap();
     assert_eq!(config.listen.to_string(), "127.0.0.1:8484");
+    // The deprecated alias still sets both split timeouts.
     assert_eq!(
-        (config.priority, config.timeout),
-        (20, Duration::from_secs(5))
+        (config.priority, config.connect_timeout, config.read_timeout),
+        (20, Duration::from_secs(5), Duration::from_secs(5))
     );
     let names: Vec<_> = config.tiers.iter().map(|t| t.name).collect();
     assert_eq!(names, [TierName::Private, TierName::Public]);
@@ -43,7 +44,11 @@ fn valid_configuration_loads() {
     assert_eq!(config.tiers[1].keys.keys()[0].name(), KEY_NAME);
     let file = parse(&with_tier("shared", &tier("file:///var/cache/shared/", ""))).unwrap();
     assert_eq!(file.tiers[0].url, TierUrl::File("/var/cache/shared".into()));
-    assert_eq!((file.priority, file.timeout), (30, Duration::from_secs(30)));
+    // No timeout key: the split defaults apply.
+    assert_eq!(
+        (file.priority, file.connect_timeout, file.read_timeout),
+        (30, Duration::from_secs(5), Duration::from_secs(30))
+    );
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-CONFIG-002"))]
@@ -181,6 +186,79 @@ fn unsupported_urls_are_rejected() {
             "{url}"
         );
     }
+}
+
+/// A configuration with top-level keys before the first tier table.
+fn with_top(top: &str, body: &str) -> String {
+    format!("version = 1\nlisten = \"127.0.0.1:8484\"\n{top}[public]\n{body}")
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROXY-CONFIG-013"))]
+#[test]
+fn split_timeout_defaults() {
+    let config = parse(&with_tier(
+        "public",
+        &tier("https://h.example.invalid/", ""),
+    ))
+    .unwrap();
+    assert_eq!(
+        (config.connect_timeout, config.read_timeout),
+        (Duration::from_secs(5), Duration::from_secs(30))
+    );
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROXY-CONFIG-014"))]
+#[test]
+fn deprecated_alias_sets_both_timeouts() {
+    let text = with_top(
+        "request_timeout_secs = 7\n",
+        &tier("https://h.example.invalid/", ""),
+    );
+    let config = parse(&text).unwrap();
+    assert_eq!(
+        (config.connect_timeout, config.read_timeout),
+        (Duration::from_secs(7), Duration::from_secs(7))
+    );
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROXY-CONFIG-015"))]
+#[test]
+fn alias_conflicts_with_split_timeouts() {
+    let key = tier("https://h.example.invalid/", "");
+    for extra in [
+        "request_timeout_secs = 2\nconnect_timeout_secs = 3\n",
+        "request_timeout_secs = 2\nread_timeout_secs = 3\n",
+        "request_timeout_secs = 2\nconnect_timeout_secs = 3\nread_timeout_secs = 4\n",
+    ] {
+        let text = with_top(extra, &key);
+        assert_eq!(parse(&text), Err(ConfigError::TimeoutConflict), "{extra}");
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-PROXY-CONFIG-016"))]
+#[test]
+fn out_of_range_timeouts_are_rejected() {
+    let key = tier("https://h.example.invalid/", "");
+    for (field, bad) in [
+        ("connect_timeout_secs", "0"),
+        ("connect_timeout_secs", "61"),
+        ("read_timeout_secs", "0"),
+        ("read_timeout_secs", "301"),
+        // The alias is range-checked like the split keys it feeds.
+        ("request_timeout_secs", "0"),
+        ("request_timeout_secs", "61"),
+        ("request_timeout_secs", "301"),
+    ] {
+        let text = with_top(&format!("{field} = {bad}\n"), &key);
+        assert_eq!(
+            parse(&text),
+            Err(ConfigError::InvalidTimeout(field)),
+            "{field} = {bad}"
+        );
+    }
+    // The range boundaries are valid.
+    let text = with_top("connect_timeout_secs = 60\nread_timeout_secs = 300\n", &key);
+    assert!(parse(&text).is_ok());
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-PROXY-CONFIG-010"))]

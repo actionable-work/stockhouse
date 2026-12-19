@@ -13,7 +13,7 @@ stockhouse-ingest = "90d67abc8881ac6544ee19ed4231affe504c37ced77ec38c818098779a7
 stockhouse-lease = "073f2c795ebdfe2e4a0bb9677c90bc2cfcc7482efef78a31376bb5f81744d742"
 stockhouse-oauth-fake = "78cc4de1f2dbf682998202e5085a57bc5d53d80e3bd63ca50077a23b2fb4a5c9"
 stockhouse-proto = "789c65b82e721adccb0a873153b2730a8e3bb554605631a66953b06b3f98f729"
-stockhouse-proxy = "e2ba1207f76edbc7dd3dc08be9205bb7f2f3b7cc25c8b85a51b8478185ea4c13"
+stockhouse-proxy = "a30d0160ffb0ad41568f1bc28b3a68a0b1a6ac5258ca2937da2d8d57aeefe0b7"
 stockhouse-signin = "3148fb377cc3e64b1b92d494d6db9694a02c902781427da4f4839d63094eb060"
 stockhouse-test-support = "6a619d3a0fc755fb06fa6f419f334620c67ff959436811d765f5f5b63cbaf3d6"
 stockhouse-token-store = "93bc89fa6e43a1c14e0060a882a7ef4506e03c96eb62a28f92cee1acb7971a58"
@@ -943,7 +943,7 @@ license = "MIT OR Apache-2.0"
 
 [packages."stockhouse-proxy-0.1.0"]
 lib-name = "stockhouse_proxy"
-dependency-edges = [{ package = "base64-0.22.1", kind = "dev" }, "bytes-1.12.1", { package = "ed25519-dalek-3.0.0", kind = "dev" }, "futures-util-0.3.34", "http-1.5.0", "http-body-util-0.1.5", "hyper-1.12.0", "hyper-util-0.1.21", "reqwest-0.13.5", "serde-1.0.228", "stockhouse-auth-0.1.0", "stockhouse-credentials-0.1.0", { package = "stockhouse-oauth-fake-0.1.0", kind = "dev" }, "stockhouse-proto-0.1.0", { package = "stockhouse-token-store-0.1.0", kind = "dev" }, "tokio-1.54.1", "toml-1.2.1+spec-1.1.0"]
+dependency-edges = [{ package = "base64-0.22.1", kind = "dev" }, "bytes-1.12.1", { package = "ed25519-dalek-3.0.0", kind = "dev" }, "futures-util-0.3.34", "http-1.5.0", "http-body-util-0.1.5", "hyper-1.12.0", "hyper-util-0.1.21", "reqwest-0.13.5", "serde-1.0.228", "stockhouse-auth-0.1.0", "stockhouse-credentials-0.1.0", { package = "stockhouse-oauth-fake-0.1.0", kind = "dev" }, "stockhouse-proto-0.1.0", { package = "stockhouse-token-store-0.1.0", kind = "dev" }, { package = "tokio-1.54.1", kind = "dev" }, "tokio-1.54.1", "toml-1.2.1+spec-1.1.0"]
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -1097,10 +1097,14 @@ published = "2026-09-13T23:30:12Z"
 license = "Zlib OR Apache-2.0 OR MIT"
 
 [packages."tokio-1.54.1"]
-features = ["bytes", "default", "fs", "io-util", "libc", "macros", "mio", "net", "rt", "rt-multi-thread", "socket2", "sync", "time", "tokio-macros", "windows-sys"]
+features = ["bytes", "default", "fs", "io-util", "libc", "macros", "mio", "net", "rt", "rt-multi-thread", "socket2", "sync", "test-util", "time", "tokio-macros", "windows-sys"]
 dependency-edges = ["bytes-1.12.1", { package = "libc-0.2.191", target = 'cfg(all(tokio_unstable, target_os = "linux"))' }, { package = "libc-0.2.191", target = 'cfg(target_os = "wasi")' }, { package = "libc-0.2.191", target = "cfg(unix)" }, "mio-1.2.5", { package = "mio-1.2.5", target = 'cfg(all(tokio_unstable, target_os = "linux"))' }, "pin-project-lite-0.2.19", { package = "socket2-0.6.5", target = 'cfg(any(not(target_family = "wasm"), target_os = "emscripten", all(target_os = "wasi", not(target_env = "p1"))))' }, "tokio-macros-2.7.2", { package = "windows-sys-0.61.2", target = "cfg(windows)" }]
 published = "2026-10-21T21:05:43Z"
 license = "MIT"
+
+[[packages."tokio-1.54.1".variants]]
+features = ["bytes", "default", "fs", "io-util", "libc", "macros", "net", "rt", "rt-multi-thread", "socket2", "sync", "test-util", "time", "tokio-macros"]
+dependency-edges = ["bytes-1.12.1", { package = "libc-0.2.191", target = 'cfg(all(tokio_unstable, target_os = "linux"))' }, { package = "libc-0.2.191", target = 'cfg(target_os = "wasi")' }, { package = "libc-0.2.191", target = "cfg(unix)" }, "mio-1.2.5", { package = "mio-1.2.5", target = 'cfg(all(tokio_unstable, target_os = "linux"))' }, "pin-project-lite-0.2.19", { package = "socket2-0.6.5", target = 'cfg(any(not(target_family = "wasm"), target_os = "emscripten", all(target_os = "wasi", not(target_env = "p1"))))' }, "tokio-macros-2.7.2", { package = "windows-sys-0.61.2", target = "cfg(windows)" }]
 
 [[packages."tokio-1.54.1".variants]]
 features = ["bytes", "default", "fs", "io-util", "libc", "macros", "net", "rt", "rt-multi-thread", "socket2", "sync", "time", "tokio-macros"]
@@ -1481,7 +1485,7 @@ license = "BSD-3-Clause AND BSD-2-Clause"
 "rustls-pki-types-1.16.0" = 0
 "slab-0.4.12" = 0
 "subtle-2.6.1" = 0
-"tokio-1.54.1" = 0
+"tokio-1.54.1" = 1
 "tower-0.5.3" = 0
 "tower-http-0.6.11" = 0
 "yoke-0.8.4" = 0
@@ -1507,8 +1511,15 @@ selections = "stockhouse-0.1.0"
 "memchr-2.8.3" = 0
 "zeroize-1.9.1" = 0
 
-[contexts."stockhouse-lease-0.1.0"]
-selections = "stockhouse-0.1.0"
+[contexts."stockhouse-lease-0.1.0".variants]
+"chacha20-0.10.2" = 0
+"getrandom-0.4.3" = 1
+"rustls-pki-types-1.16.0" = 0
+"slab-0.4.12" = 0
+"tokio-1.54.1" = 1
+"tower-0.5.3" = 0
+"tower-http-0.6.11" = 0
+"yoke-0.8.4" = 0
 
 [contexts."stockhouse-oauth-fake-0.1.0".variants]
 "form_urlencoded-1.2.2" = 0
@@ -1517,7 +1528,7 @@ selections = "stockhouse-0.1.0"
 "hyper-util-0.1.21" = 0
 "percent-encoding-2.3.2" = 0
 "syn-3.0.10" = 0
-"tokio-1.54.1" = 0
+"tokio-1.54.1" = 1
 "windows-sys-0.61.2" = 0
 
 [contexts."stockhouse-proto-0.1.0".variants]
@@ -1553,13 +1564,13 @@ selections = "stockhouse-ingest-0.1.0"
 "zeroize-1.9.1" = 0
 
 [contexts."stockhouse-upload-0.1.0"]
-selections = "stockhouse-0.1.0"
+selections = "stockhouse-lease-0.1.0"
 
 [contexts."stockhouse-upload-fake-0.1.0".variants]
 "getrandom-0.4.3" = 1
 "rustls-pki-types-1.16.0" = 0
 "slab-0.4.12" = 0
-"tokio-1.54.1" = 0
+"tokio-1.54.1" = 1
 "tower-0.5.3" = 0
 "tower-http-0.6.11" = 0
 "yoke-0.8.4" = 0
@@ -1575,7 +1586,7 @@ selections = "stockhouse-upload-fake-0.1.0"
 "memchr-2.8.3" = 0
 "serde_core-1.0.228" = 0
 "syn-3.0.10" = 0
-"tokio-1.54.1" = 0
+"tokio-1.54.1" = 1
 "windows-sys-0.61.2" = 0
 
 [contexts."stockhouse-upload-stream-0.1.0".variants]
@@ -1586,16 +1597,16 @@ selections = "stockhouse-upload-fake-0.1.0"
 "rustls-pki-types-1.16.0" = 0
 "slab-0.4.12" = 0
 "subtle-2.6.1" = 0
-"tokio-1.54.1" = 0
+"tokio-1.54.1" = 1
 "tower-0.5.3" = 0
 "tower-http-0.6.11" = 0
 "yoke-0.8.4" = 0
 
 [contexts."stockhouse-upload-v2-0.1.0"]
-selections = "stockhouse-0.1.0"
+selections = "stockhouse-lease-0.1.0"
 
 [contexts."stockhouse-upload-v3-0.1.0"]
-selections = "stockhouse-0.1.0"
+selections = "stockhouse-lease-0.1.0"
 
 [contexts."stockhouse-uploader-config-0.1.0"]
 selections = "stockhouse-ingest-0.1.0"
