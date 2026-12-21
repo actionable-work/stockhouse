@@ -71,7 +71,6 @@ merge_protections_settings:
   reporting_method: check-runs
   auto_merge_conditions: true
 merge_queue:
-  mode: serial
   max_parallel_checks: 5
   queued_label: queued
   dequeued_label: dequeued
