@@ -483,3 +483,14 @@ type = "event"
 trigger = "a nonmember attempts to push and a member attempts to write queue files"
 system = "installed client"
 action = "deny both operations"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-VM-045"
+title = "The sealed sign-in survives a reboot"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "a machine signed in with the sealed token store reboots"
+system = "installed client"
+action = "report signed in from `stockhouse-auth status` without another login and keep `tokens.sealed` unchanged, `0600` and owned by `stockhouse`"
