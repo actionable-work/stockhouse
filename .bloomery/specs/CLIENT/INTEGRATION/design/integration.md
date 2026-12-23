@@ -381,6 +381,11 @@ configuration. The revocation case shows that a signed-out machine answers
 again the same path substitutes at once, so no negative cache entry was
 left behind.
 
+The `signin` story ends with a reboot of the signed-in machine (VM-045): the
+sealed token store must still report signed in without another login, with the
+same bytes, mode and owner. The sealing key lives in the machine's persistent
+state, so this fails if a boot recreates it.
+
 ### Server upload stories
 
 The `upload`, `upload-recovery` and `lease` stories use the same node with

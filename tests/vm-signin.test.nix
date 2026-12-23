@@ -9,6 +9,7 @@ args:
     "CLIENT-INTEGRATION-VM-014"
     "CLIENT-INTEGRATION-VM-017"
     "CLIENT-INTEGRATION-VM-018"
+    "CLIENT-INTEGRATION-VM-045"
   ];
   script = ''
     STORE = "/var/lib/stockhouse/auth"
@@ -66,5 +67,15 @@ args:
             assert value.encode() not in raw, "token in sealed store"
             for text in visible:
                 assert value not in text, "token leaked"
+
+    with subtest("VM-045 the sealed sign-in survives a reboot"):
+        before = machine.succeed(f"sha256sum {STORE}/tokens.sealed").strip()
+        machine.shutdown()
+        machine.start()
+        machine.wait_for_unit("multi-user.target")
+        machine.wait_for_unit("stockhouse-proxy.service")
+        assert signed_in()
+        assert machine.succeed(f"stat -c '%a %U' {STORE}/tokens.sealed").strip() == "600 stockhouse"
+        assert machine.succeed(f"sha256sum {STORE}/tokens.sealed").strip() == before
   '';
 }
