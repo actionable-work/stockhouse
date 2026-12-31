@@ -60,12 +60,11 @@ async fn presence(tenant: &Tenant, body: &mut Body) -> Reply {
         Err(stockhouse_wire_v3::BatchError::TooLarge) => return bad(413, "too_large"),
         Err(_) => return bad(400, "bad_request"),
     };
-    let now = tenant.now();
     let data = tenant.data();
     let missing: Vec<_> = query
         .entries()
         .iter()
-        .filter(|&&id| !possesses(tenant, &data, id, now))
+        .filter(|&&id| !possesses(tenant, &data, id))
         .map(ToString::to_string)
         .collect();
     json_reply(200, json!({"missing":missing}))

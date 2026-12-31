@@ -1021,9 +1021,8 @@ request-level table (400 `bad_request`, 413 `too_large`, 404
 
 The query is read-only: it never stores, retains, extends or charges
 anything, so it is safe to resend and to answer during quota exhaustion. A
-chunk reported present may still be forgotten before it is used (its
-staging retention may expire in between); completion then reports it
-missing and the client uploads it again.
+chunk reported present may still be forgotten before it is used (rule 9);
+completion then reports it missing and the client uploads it again.
 
 ### Chunk upload
 
@@ -1047,7 +1046,7 @@ order echoing `id`:
 
 | Result | Meaning | Client |
 | --- | --- | --- |
-| `{"id":…,"state":"stored"}` | the bytes hashed to `id` and the tenant now possesses the chunk, durably, for at least the staging retention | done with the chunk |
+| `{"id":…,"state":"stored"}` | the bytes hashed to `id` and the server made the chunk durable and the tenant possesses it; the server may forget it later (rule 9) | done with the chunk for this pass |
 | `{"id":…,"error":"hash_mismatch"}` | the payload does not hash to `id`; nothing stored | protocol violation (the client hashed its own bytes) |
 | `{"id":…,"error":"staging_full"}` | the entry cannot fit in the tenant's staging allowance even after eviction; nothing stored for this entry | back off and narrow concurrency |
 
@@ -1191,8 +1190,11 @@ those IDs so that a server can trace them too.
    possesses a chunk when the server holds its bytes on that tenant's
    behalf because that tenant sent them (in a chunk upload, as a recipe
    piece, or inside a NAR the tenant sent by any version) and still retains
-   them for that tenant: staged within its retention, pinned by a running
-   completion, or referenced by an upload or path held for the tenant.
+   them for that tenant: staged and not yet forgotten (rule 9), pinned by a
+   running completion, or referenced by an upload or path held for the
+   tenant. Chunks held in the content of the tenant's own verified uploads
+   count as possessed, and a server may answer presence queries and
+   completions from that content after staging has forgotten them.
    Nothing else makes a chunk possessed, in particular not another
    tenant's upload. A server may, but need not, index the profile chunks
    of whole NARs the tenant sent by v2 or small batches as possessed;
@@ -1202,7 +1204,7 @@ those IDs so that a server can trace them too.
    even when the server stores it. Each lookup goes to a tenant-scoped
    possession index, never to a global index filtered afterwards, so its
    cost does not depend on other tenants' holdings. The query is read-only
-   and never extends retention.
+   and never makes the server keep a chunk longer.
 3. **Tenant-scoped `stored`.** Every `stored` result makes durable, before
    the reply, a tenant-scoped copy of the bytes the tenant sent (or a write
    of equal size and cost) together with its possession record. Whether
@@ -1228,7 +1230,7 @@ those IDs so that a server can trace them too.
    steps 1 and 2 (or before them). From then until the outcome is durable
    or the rebuild is abandoned, every chunk and piece the recipe references
    stays possessed by the tenant, across `verifying` replies, staging
-   eviction and retention expiry.
+   eviction and forgetting.
 8. **Bounded rebuilds.** A completion is admitted through a per-tenant
    rebuild limiter before step 1 (step 0). The limiter allows at least one
    concurrent rebuild per tenant and a rebuild byte budget per time window
@@ -1243,14 +1245,19 @@ those IDs so that a server can trace them too.
    `nar_size` the server admits at declare plus 256 MiB. When an entry
    would not fit, the server first evicts the tenant's least recently
    stored staged chunks that no running completion pins; it answers
-   `staging_full` only when the entry still cannot fit. Staged chunks are
-   retained for at least `STAGING_RETENTION = 24 hours` after their most
-   recent `stored` result unless evicted this way, and may then be
-   forgotten. A server-wide capacity shortage is 503 for every entry
+   `staging_full` only when the entry still cannot fit. How long a server
+   keeps a staged chunk is its own decision. After `stored` it should keep
+   the chunk long enough for the transfer it belongs to (recommended: at
+   least 12 hours), but it may forget it at any earlier time, except while
+   a running completion pins it. A forgotten chunk is simply missing again:
+   a presence query lists it, a completion answers `missing_chunks`, and
+   the client sends it again. A client must never rely on a retention
+   time. A server-wide capacity shortage is 503 for every entry
    alike, whether or not another tenant holds its bytes, and never
    `staging_full`. Staging and verified bytes are not charged to quota,
-   which is charged at publish as in v2. This guarantees progress for a
-   tenant that has one chunked transfer in flight across all its clients.
+   which is charged at publish as in v2. A server that keeps chunks for the
+   transfer they belong to thereby lets a tenant with one chunked transfer
+   in flight across all its clients make progress.
    Several machines of one tenant transferring at once can evict each
    other's staged chunks and repeat passes; v3 has no fairness mechanism
    for that, and the client's narrowing after `staging_full` only narrows
@@ -1310,7 +1317,7 @@ probe document. In addition:
 | presence and completion replies | 512 KiB |
 | chunk upload reply | 256 KiB |
 | small NAR batch reply | 64 KiB |
-| staging retention | at least 24 hours after the last `stored`, unless evicted under rule 9 |
+| staging retention | the server's choice (recommended: at least 12 hours after `stored`); a client relies on none (rule 9) |
 | staging allowance | per tenant, at least the largest admitted `nar_size` plus 256 MiB, in bytes sent |
 | concurrent rebuilds | per tenant, at least 1; beyond the limit 429 |
 | rebuild byte budget | per tenant per time window, at least the largest admitted `nar_size` plus 256 MiB; beyond it 429 |

@@ -831,8 +831,8 @@ A chunked transfer of path `P` makes one pass over a fresh dump:
    releasing a final chunk. A mismatch is
    `Rejected("<path>: local NAR does not match its NarHash")` and a dump
    that is not a NAR is `Rejected("<path>: local NAR is not a valid NAR")`;
-   in either case no completion is sent (chunks already staged expire on
-   the server). A dump that fails to start or exits nonzero is transient.
+   in either case no completion is sent (chunks already staged are left
+   for the server to forget). A dump that fails to start or exits nonzero is transient.
 5. Add the last, partial recipe piece to the window and flush it, so a
    NAR with a short recipe shares its only presence query and upload with
    its chunks.
