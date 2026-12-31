@@ -266,6 +266,7 @@
       if explicit
       then 0
       else cfg.uploader.rescanInterval;
+    uploaded_ttl_secs = cfg.uploader.uploadedTtl;
     backend =
       if cfg.uploader.backend == "nix-copy"
       then {
@@ -507,6 +508,16 @@ in {
         type = types.ints.positive;
         default = 3600;
         description = "Seconds between periodic store rescans.";
+      };
+      uploadedTtl = mkOption {
+        type = types.ints.positive;
+        default = 86400;
+        description = ''
+          Seconds an upload is remembered, plus up to a quarter more that
+          differs by path. After that the next build or push of
+          the path asks the server again, so a path the server removed is
+          uploaded again. A path still there costs a request and no content.
+        '';
       };
       backend = mkOption {
         type = types.enum ["deferred" "nix-copy" "server"];

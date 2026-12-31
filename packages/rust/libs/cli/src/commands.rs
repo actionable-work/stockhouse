@@ -199,7 +199,11 @@ fn uploader(path: &Path, once: bool, err: &mut dyn Write) -> u8 {
             return EXIT_USAGE;
         }
     };
-    let queue = match Queue::create(&config.queue_dir, config.max_pending) {
+    let opened = Queue::create(&config.queue_dir, config.max_pending).and_then(|mut queue| {
+        queue.set_uploaded_ttl(config.uploaded_ttl_secs)?;
+        Ok(queue)
+    });
+    let queue = match opened {
         Ok(queue) => queue,
         Err(error) => {
             let _ = writeln!(err, "stockhouse uploader: {error}");

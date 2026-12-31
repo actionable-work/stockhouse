@@ -51,7 +51,8 @@ options under `services.stockhouse`:
   `uploader.rescanInterval`, `uploader.backend` (`deferred`, `nix-copy` or
   `server`), `uploader.nixCopyDestination`, `uploader.scanner`,
   `uploader.configureHook` (default true), `uploader.backoffBase` (default
-  5) and `uploader.backoffMax` (default 3600).
+  5), `uploader.backoffMax` (default 3600) and `uploader.uploadedTtl`
+  (default 86400).
 - `lease.enable` (default true when the uploader is enabled with
   `uploader.backend = "server"`),
   `lease.randomizedDelaySec` (default 600) and `lease.extraSlots` (a list

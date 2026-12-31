@@ -154,6 +154,10 @@ pub enum ScannerConfig {
     None,
 }
 
+fn default_uploaded_ttl() -> u64 {
+    24 * 60 * 60
+}
+
 fn default_nix() -> PathBuf {
     PathBuf::from("nix")
 }
@@ -180,6 +184,9 @@ pub struct UploaderConfig {
     pub poll_interval_secs: u64,
     /// Periodic rescan interval.
     pub rescan_interval_secs: u64,
+    /// Seconds an upload record counts before the path is asked about again.
+    #[serde(default = "default_uploaded_ttl")]
+    pub uploaded_ttl_secs: u64,
     /// Upload backend.
     pub backend: BackendConfig,
     /// Store scanner.
@@ -221,6 +228,7 @@ impl UploaderConfig {
                 self.backoff_base_secs > self.backoff_max_secs,
             ),
             ("poll_interval_secs", self.poll_interval_secs == 0),
+            ("uploaded_ttl_secs", self.uploaded_ttl_secs == 0),
             (
                 "rescan_interval_secs",
                 self.rescan_interval_secs == 0 && !matches!(self.scanner, ScannerConfig::None),

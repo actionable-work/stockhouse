@@ -1,0 +1,11 @@
+[dependencies]
+serde_json = { workspace = true }
+stockhouse-proto = { workspace = true }
+
+[package]
+edition.workspace = true
+license.workspace = true
+name = "stockhouse-scanner"
+publish = false
+repository.workspace = true
+version.workspace = true

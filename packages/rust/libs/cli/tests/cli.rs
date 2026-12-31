@@ -55,6 +55,7 @@ backoff_max_secs = 10\npoll_interval_secs = 1\nrescan_interval_secs = 100\n[back
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-INTEGRATION-CLI-001"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-032"))]
 #[test]
 fn commands_dispatch_to_their_owners() {
     let (code, out, _) = cli(&["--version"], None);
@@ -76,6 +77,8 @@ fn commands_dispatch_to_their_owners() {
         0
     );
     assert!(Queue::open(&queue).is_ok(), "uploader created the queue");
+    let lifetime = std::fs::read_to_string(queue.join("UPLOADED_TTL")).unwrap();
+    assert_eq!(lifetime, "uploaded_ttl_secs=86400\n");
     let built = store_path("built");
     assert_eq!(
         cli(

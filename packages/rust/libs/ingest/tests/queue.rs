@@ -131,7 +131,7 @@ fn uploaded_paths_are_not_queued_again() {
         &stockhouse_ingest::NoScanner,
         limits(),
     )
-    .pass(200, &mut Vec::new())
+    .pass(100, &mut Vec::new())
     .unwrap();
     assert_eq!(enqueue(&q, "a"), EnqueueOutcome::AlreadyUploaded);
     assert_eq!(q.status().unwrap().pending, 0);

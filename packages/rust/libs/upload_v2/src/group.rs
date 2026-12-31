@@ -76,8 +76,9 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    fn new(queue: &Queue, path: &StorePath) -> Self {
-        if queue.is_uploaded(path) {
+    fn new(queue: &Queue, path: &StorePath, now: u64) -> Self {
+        // An error leaves the path to be declared, which reports it.
+        if queue.still_uploaded(path, now).unwrap_or(false) {
             return Self {
                 stage: Stage::Ledger,
                 wire: None,
@@ -126,9 +127,10 @@ impl<'a> Group<'a> {
             .map_err(failure)?;
         let queue = backend.v1.queue();
         known.load(&facts, queue).map_err(failure)?;
+        let now = backend.clock.now();
         let states = order
             .iter()
-            .map(|path| (path.clone(), Node::new(queue, path)))
+            .map(|path| (path.clone(), Node::new(queue, path, now)))
             .collect();
         Ok(Self {
             backend,
@@ -277,7 +279,7 @@ impl<'a> Group<'a> {
                 .queue()
                 .done_record(&path)
                 .and_then(|done| UploadId::parse(&done.id).ok());
-            self.queue().forget_done(&path)?;
+            self.queue().forget_lost(&path)?;
             if let Some(node) = self.states.get_mut(&path)
                 && node.stage.complete()
             {

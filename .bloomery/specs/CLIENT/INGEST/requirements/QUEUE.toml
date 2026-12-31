@@ -62,7 +62,7 @@ manual = false
 design = "design/ingest.md"
 [requirements.ears]
 type = "event"
-trigger = "a store path with a failed record is enqueued"
+trigger = "a store path with a failed record is enqueued, when the path was never uploaded or the failure is younger than the path's lifetime"
 system = "queue"
 action = "write no pending record and return `AlreadyFailed` with the failed record's identity"
 
@@ -240,7 +240,7 @@ design = "design/ingest.md"
 type = "event"
 trigger = "`Queue::complete_path` records a path as uploaded"
 system = "queue"
-action = "write `done/<hash>.json` with the entry's identity when absent and only then remove the `uploads/` entry"
+action = "atomically write `done/<hash>.json` with the entry's identity and the given time, replacing any earlier record, and only then remove the `uploads/` entry"
 
 [[requirements]]
 id = "CLIENT-INGEST-QUEUE-023"
@@ -260,7 +260,7 @@ manual = false
 design = "design/ingest.md"
 [requirements.ears]
 type = "event"
-trigger = "`Queue::forget_done` is called for a path"
+trigger = "`Queue::forget_lost` is called for a path"
 system = "queue"
 action = "remove that path's done record so the path is no longer reported uploaded"
 
@@ -296,3 +296,91 @@ type = "event"
 trigger = "the worker applies an outcome for a path already in the ledger, including one that a later group completed as a dependency"
 system = "uploader worker"
 action = "keep the existing done record, remove the pending record and count the job as uploaded without moving it to failed or scheduling a retry"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-028"
+title = "An upload record expires"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a producer enqueues a path whose done record is as old as the path's lifetime or older, is later than the current time, does not parse or has another version; the lifetime is between one and one and a quarter times the limit, fixed for each path by its hash"
+system = "queue"
+action = "forget that record and enqueue the path as asked again, keeping any pending upload, and return `AlreadyUploaded` for a younger record"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-029"
+title = "Asking again leaves room for new paths"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a path with an expired record is enqueued while `pending/` holds at least half of `max_pending`, rounded up, or due records are selected"
+system = "queue"
+action = "return `AskLater`, keeping the records and recording no overflow, for `stockhouse push` to report as a full queue with a nonzero exit, and order records asked again after all other due records"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-030"
+title = "Rescans do not ask again"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a rescan finds a path that was uploaded before, whatever its age or later failure"
+system = "rescan"
+action = "not enqueue it"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-031"
+title = "Uploads declare expired dependencies again"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "an upload reaches a closure dependency whose done record no longer counts"
+system = "server backend"
+action = "declare it to the server, sending no content when the server reports it present"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-032"
+title = "The upload lifetime is shared through the queue"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the uploader opens its queue"
+system = "queue"
+action = "persist `uploaded_ttl_secs` so that every later opener of the queue uses it, and use 86400 when none is stored"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-033"
+title = "A failed ask is temporary"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a path that was uploaded before is enqueued and its failed record failed at least the path's lifetime ago, or later than the current time, or does not parse"
+system = "queue"
+action = "remove the failed record and enqueue the path as asked again, the failure time being the `next_attempt_at` that the worker writes when it moves a record to `failed/`"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-034"
+title = "That a path was uploaded is not forgotten"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "a done record expires and the path later fails or the process dies before placing its pending record"
+system = "queue"
+action = "keep `done/<hash>.again` so that the path is still treated as asked again"
+
+[[requirements]]
+id = "CLIENT-INGEST-QUEUE-035"
+title = "A path the server lost is forgotten entirely"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "the server reports a recorded path missing"
+system = "server backend"
+action = "delete both `done/<hash>.json` and `done/<hash>.again`, so that a rescan queues the path again like any path never uploaded"

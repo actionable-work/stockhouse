@@ -15,6 +15,8 @@ running peer.
   pending/<hash>.json  one record per store path awaiting upload
   failed/<hash>.json   records that exhausted retries, were rejected or corrupt
   done/<hash>.json     upload ledger: identity and time of each completed upload
+  done/<hash>.again    an expired record: the path was uploaded once
+  UPLOADED_TTL         "uploaded_ttl_secs=<n>\n", written by the uploader
   uploads/<hash>.json  server backend: wire state of a closure path in progress
   tmp/                 staging for atomic writes
   overflow             one byte per path dropped while full (≤ 1 MiB)
@@ -59,10 +61,11 @@ removes its own file. Leftover staging files are never read.
 
 `Queue::enqueue(path, now)` returns:
 
-1. `AlreadyUploaded` if `done/<hash>.json` exists;
+1. `AlreadyUploaded` if `done/<hash>.json` still counts (below);
 2. `AlreadyQueued(id)` if `pending/<hash>.json` exists, keeping its identity;
 3. `AlreadyFailed(id)` if `failed/<hash>.json` exists, keeping it visible
-   for an operator rather than retrying it with a new identity;
+   for an operator rather than retrying it with a new identity (except a
+   failed ask that is old enough, below);
 4. `Overflow` if `pending/` already holds `max_pending` records; a producer
    appends one byte to `overflow` unless it has reached 1 MiB;
 5. otherwise `Queued(id)` with a new `UploadId`, `attempts = 0` and
@@ -72,11 +75,45 @@ If `pending/<hash>.json` exists but cannot be read (QUEUE-015, QUEUE-016), the n
 until the uploader quarantines the record. The enqueue then returns
 `Overflow` and, when the producer records overflow (the hook does; rescan
 keeps its own markers), appends to `overflow`, so a later rescan enqueues the
-path.
+path. A rescan does not queue a path with `done/<hash>.again`: that one waits
+for its next build or push.
 
 The pending count is read once per producer batch (one hook invocation), so
 the bound is `max_pending` plus the paths of producers racing at once.
 Overflow records only a count: the rescan finds dropped paths from the store.
+
+### Asking again
+
+The server may remove a path, so a done record counts only while it is younger
+than the path's lifetime: `uploaded_ttl_secs` (default 86400) and a share of up
+to a quarter of it on top, taken from the path's hash, so that paths uploaded
+together are not all asked about in the same minute. A record
+later than the current time, one that does not parse and one with another
+version do not count. The uploader stores the lifetime in `UPLOADED_TTL`, which
+the hook and push read.
+
+Enqueueing such a path forgets the record, then places a pending record. A
+server that still has the path says so and no content is sent. Forgetting
+renames `done/<hash>.json` to `done/<hash>.again`, which stays: a path with it
+was uploaded once and is only ever asked about again. A crash between the two
+steps leaves the marker, and the next build asks. Every completion replaces the
+done record atomically.
+
+An ask can fail: retries run out in a long outage, or the server rejects it.
+The record moves to `failed/` with the time of failure in `next_attempt_at`.
+For a path with the marker it counts for one such lifetime from then, and until then
+it is reported as failed. After that, or when that time is later than now or
+the record does not parse, the next enqueue removes it and places a pending
+record. A path never uploaded stays failed.
+
+Asking again is never allowed to crowd out new paths. It happens only while
+`pending/` holds fewer than half of `max_pending` records, rounded up;
+otherwise the result is `AskLater`, the records stay and a later build asks.
+`stockhouse push` reports it as a full queue and exits nonzero; the hook says
+nothing. No overflow marker is written, since a rescan does not queue these
+paths. Paths with the marker are uploaded
+after all other due records. Rescans never ask again, so a lifetime passing does not queue the whole store. Uploads treat
+an expired dependency of a closure as not uploaded and declare it.
 
 ## Upload identities
 
@@ -116,11 +153,12 @@ that wire state per store path, so overlapping closures share it:
   Before applying a job outcome the worker rereads the pending record and
   uses its current identity for pending, failed and done records.
 - `Queue::complete_path(path, id, now)` records a dependency as uploaded: it
-  writes `done/<hash>.json` with that identity (if absent), then removes the
+  writes `done/<hash>.json` with that identity, then removes the
   `uploads/` entry. A crash between the two leaves an entry that the next
   pass removes.
 - `Queue::is_uploaded(path)` is the public form of the ledger check, and
-  `Queue::forget_done(path)` removes a path's `done/<hash>.json` (used when
+  `Queue::forget_lost(path)` removes a path's `done/<hash>.json` and
+  `done/<hash>.again`, so that a rescan can queue it again (used when
   the server reports a ledgered path missing).
 
 Each pass's reconcile step also removes an `uploads/<hash>.json` whose
@@ -189,7 +227,7 @@ Each pass:
    identity is unreadable, so a later enqueue of that path starts afresh.
 2. Rescans if needed (below).
 3. Hands at most `batch_size` due records (`next_attempt_at <= now`), in
-   `(next_attempt_at, id)` order, to `Uploader::upload_batch` as one slice of
+   `(next_attempt_at, id)` order with paths asked again last, to `Uploader::upload_batch` as one slice of
    jobs, and applies the returned outcomes (one per job, in job order) to the
    records in that order.
 
@@ -1078,6 +1116,7 @@ backoff_base_secs = 5
 backoff_max_secs = 3600
 poll_interval_secs = 5
 rescan_interval_secs = 3600
+uploaded_ttl_secs = 86400     # optional
 
 [backend]
 kind = "deferred"            # or "nix-copy" with destination and optional nix,

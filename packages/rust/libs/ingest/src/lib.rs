@@ -11,17 +11,16 @@ mod identity;
 mod queue;
 mod record;
 mod rescan;
-mod scanner;
 mod status;
 mod uploader;
 mod worker;
 
 pub use identity::UploadEntry;
-pub use queue::{EnqueueOutcome, FORMAT, Producer, Queue, QueueError};
+pub use queue::{DEFAULT_UPLOADED_TTL_SECS, EnqueueOutcome, FORMAT, Producer, Queue, QueueError};
 pub use record::{DoneRecord, Record};
 pub use rescan::{RescanError, RescanReport, rescan};
-pub use scanner::{NixPathInfoScanner, NoScanner, ScanError, Scanner, parse_path_info};
 pub use status::{OverflowStatus, QueueStatus};
+pub use stockhouse_scanner::{NixPathInfoScanner, NoScanner, ScanError, Scanner, parse_path_info};
 pub use stockhouse_uploader_config::{
     BackendConfig, ScannerConfig, ServerBackendConfig, UploaderConfig, UploaderConfigError,
     WorkerLimits,

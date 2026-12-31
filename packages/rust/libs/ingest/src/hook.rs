@@ -14,7 +14,7 @@ pub const MAX_PATHS_PER_HOOK: usize = 1024;
 pub struct HookReport {
     /// New pending records.
     pub queued: usize,
-    /// Paths already pending, uploaded or failed.
+    /// Paths already pending, uploaded or failed, or left for a later build.
     pub known: usize,
     /// Paths counted as overflow.
     pub overflow: usize,

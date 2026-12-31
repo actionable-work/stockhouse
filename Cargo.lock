@@ -1343,6 +1343,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stockhouse-proto",
+ "stockhouse-scanner",
  "stockhouse-uploader-config",
 ]
 
@@ -1408,6 +1409,14 @@ dependencies = [
  "stockhouse-token-store",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "stockhouse-scanner"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "stockhouse-proto",
 ]
 
 [[package]]

@@ -183,10 +183,16 @@ impl Queue {
         fsutil::remove(&self.entry_path(path)).map_err(io_err("remove upload entry"))
     }
 
-    /// Removes a path's ledger entry.
-    pub fn forget_done(&self, path: &StorePath) -> Result<(), QueueError> {
-        let target = self.path("done", path.hash().as_str(), ".json");
-        fsutil::remove(&target).map_err(io_err("forget done"))
+    /// Removes all the ledger knows of a path the server reports missing, so
+    /// that a rescan queues it again like a path never uploaded.
+    pub fn forget_lost(&self, path: &StorePath) -> Result<(), QueueError> {
+        // The marker first: a crash in between leaves the record, and the
+        // server reports the path again.
+        for ext in [".again", ".json"] {
+            let target = self.path("done", path.hash().as_str(), ext);
+            fsutil::remove(&target).map_err(io_err("forget lost"))?;
+        }
+        Ok(())
     }
 
     /// Removes entries whose path is uploaded or no longer on disk.

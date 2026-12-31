@@ -111,7 +111,12 @@ fn reuse_ledger_pending_failed_and_overflow_rules() {
     fs::rename(&pending, &failed).unwrap();
     assert_eq!(f.send(A), Err("path already failed"));
     assert_eq!(fs::read(&failed).unwrap(), initial);
-    fs::rename(failed, q.join("done").join(name)).unwrap();
+    let record = format!(
+        "{{\"version\":1,\"id\":\"x\",\"store_path\":\"{A}\",\"uploaded_at\":{}}}",
+        crate::commands::now()
+    );
+    fs::write(q.join("done").join(&name), record).unwrap();
+    fs::remove_file(failed).unwrap();
     f.send(A).unwrap();
     assert!(!pending.exists());
 }
@@ -129,4 +134,31 @@ fn unusable_queue_is_an_error() {
     let mut err = Vec::new();
     assert_eq!(run(&["bad".into()], false, &mut err), EXIT_FAILURE);
     assert!(String::from_utf8(err).unwrap().contains(INVALID));
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-029"))]
+#[test]
+fn a_path_left_for_later_is_not_reported_as_queued() {
+    let hash = &A[11..43];
+    let expired =
+        format!("{{\"version\":1,\"id\":\"x\",\"store_path\":\"{A}\",\"uploaded_at\":0}}");
+    let cases: [&[(&str, &str, &str)]; 3] = [
+        &[("done", ".again", "")],
+        &[("done", ".json", &expired)],
+        &[("done", ".again", ""), ("failed", ".json", "garbage")],
+    ];
+    let results = cases.map(|files| {
+        let f = Fixture::new();
+        // Half of the queue, here its one slot, is taken.
+        f.send(B).unwrap();
+        for (dir, extension, text) in files {
+            let file = format!("queue/{dir}/{hash}{extension}");
+            fs::write(f.0.join(file), text).unwrap();
+        }
+        let result = f.send(A);
+        assert!(!f.0.join("queue/overflow").exists());
+        assert!(!f.0.join(format!("queue/pending/{hash}.json")).exists());
+        result
+    });
+    assert_eq!(results, [Err("queue full, try again later"); 3]);
 }
