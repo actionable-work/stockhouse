@@ -91,7 +91,7 @@ fn an_invalid_missing_name_cannot_remove_any_eligible_ledger_entries() {
         let root = store.add("broken-missing-list", &[&stale, &same]);
         let q = store.queue();
         let stale_id = UploadId::generate();
-        q.complete_path(&stale, stale_id, 4).unwrap();
+        q.complete_path(&stale, stale_id, 0).unwrap();
         let job = job(&q, &root);
         let id = job.id;
         let unrelated = store_path("not-a-reference");
@@ -134,7 +134,7 @@ fn a_mixed_missing_list_reworks_the_ledgered_path_and_holds_for_the_refused_path
     let dep = store.add("incomplete-dependency", &[]);
     let root = store.add("mixed-referrer", &[&stale, &dep]);
     let q = store.queue();
-    q.complete_path(&stale, UploadId::generate(), 9).unwrap();
+    q.complete_path(&stale, UploadId::generate(), 0).unwrap();
     let dep_id = job(&q, &dep).id;
     let job = job(&q, &root);
     let paths = [stale.clone(), dep.clone()];
@@ -272,7 +272,7 @@ fn missing_dependencies_revoke_known_and_newly_discovered_referrers() {
         let q = store.queue();
         let first_job = job(&q, &first);
         let trigger_job = job(&q, &trigger);
-        q.complete_path(&newly_known, UploadId::generate(), 2)
+        q.complete_path(&newly_known, UploadId::generate(), 0)
             .unwrap();
         let new_job = stockhouse_ingest::UploadJob {
             id: UploadId::generate(),
@@ -359,7 +359,7 @@ fn the_third_round_is_the_last_even_for_a_path_carried_twice() {
     let lower = store.add("reworked-referrer", &[&lost, &forgotten]);
     let upper = store.add("carried-referrer", &[&lower]);
     let q = store.queue();
-    q.complete_path(&lost, UploadId::generate(), 4).unwrap();
+    q.complete_path(&lost, UploadId::generate(), 0).unwrap();
     let old = job(&q, &forgotten).id;
     let job = job(&q, &upper);
     let upper_id = job.id;

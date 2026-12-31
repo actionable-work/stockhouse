@@ -217,7 +217,13 @@ impl Job<'_> {
     fn drain(&mut self, mut work: VecDeque<StorePath>) -> Result<Done, Done> {
         while let Some(path) = work.pop_front() {
             let dependency = &path != self.root;
-            if dependency && !self.forced.contains(&path) && self.up.queue.is_uploaded(&path) {
+            let queue = &self.up.queue;
+            if dependency
+                && !self.forced.contains(&path)
+                && queue
+                    .still_uploaded(&path, SystemClock.now())
+                    .map_err(queue_failed)?
+            {
                 continue;
             }
             match self.upload_path(&path)? {
@@ -362,7 +368,7 @@ impl Job<'_> {
             return Err(transient(path, &why));
         }
         for m in &missing {
-            self.up.queue.forget_done(m).map_err(queue_failed)?;
+            self.up.queue.forget_lost(m).map_err(queue_failed)?;
         }
         Ok(Flow::Push(missing))
     }

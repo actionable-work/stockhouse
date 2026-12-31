@@ -37,7 +37,10 @@ batches fail before queueing. A full or unavailable queue, an existing
 failed record or a missing acknowledgement gives a nonzero exit. Earlier
 entries may have succeeded. Retry the same batch after resolving the
 problem. In explicit mode the overflow marker remains visible and no
-rescan recovers rejected paths.
+rescan recovers rejected paths. A failed record of a path that was uploaded
+before lasts `uploader.uploadedTtl` seconds or up to a quarter longer; after
+that, pushing the path asks the server again. While the queue is half full such
+paths are not queued and push reports `queue full, try again later`.
 
 ## Local access and limits
 

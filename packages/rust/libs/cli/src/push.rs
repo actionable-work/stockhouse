@@ -161,6 +161,7 @@ fn enqueue(dir: &Path, root: &Path, batch: &[StorePath]) -> Result<()> {
     }
     let mut producer = queue.producer().map_err(|_| UNAVAILABLE)?;
     let timestamp = now();
+    let mut left = Ok(());
     for path in batch {
         match producer
             .enqueue(path, timestamp, true)
@@ -168,10 +169,12 @@ fn enqueue(dir: &Path, root: &Path, batch: &[StorePath]) -> Result<()> {
         {
             EnqueueOutcome::Overflow => return Err("queue full or blocked, retry later"),
             EnqueueOutcome::AlreadyFailed(_) => return Err("path already failed"),
+            // The rest of the batch may still have room.
+            EnqueueOutcome::AskLater => left = Err("queue full, try again later"),
             _ => {}
         }
     }
-    Ok(())
+    left
 }
 
 #[cfg(test)]

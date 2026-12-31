@@ -314,3 +314,19 @@ fn compression_effort() {
         Err(UploaderConfigError::Parse(_))
     ));
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-CONFIG-009"))]
+#[test]
+fn the_upload_lifetime_defaults_to_a_day() {
+    let lifetime = |text: &str| UploaderConfig::parse(text).map(|c| c.uploaded_ttl_secs);
+    let set = |value| {
+        let line = format!("version = 1\nuploaded_ttl_secs = {value}");
+        VALID.replace("version = 1", &line)
+    };
+    assert_eq!(lifetime(VALID), Ok(86_400));
+    assert_eq!(lifetime(&set(60)), Ok(60));
+    assert_eq!(
+        lifetime(&set(0)),
+        Err(UploaderConfigError::InvalidLimit("uploaded_ttl_secs"))
+    );
+}

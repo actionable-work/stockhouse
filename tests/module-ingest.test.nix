@@ -20,11 +20,14 @@ in
         "CLIENT-INTEGRATION-MODULE-004"
         "CLIENT-INTEGRATION-MODULE-007"
         "CLIENT-INTEGRATION-MODULE-008"
+        "CLIENT-INTEGRATION-MODULE-037"
       ];
       script = ''
         # MODULE-003: the generated configuration names the systemd credential only.
         grep -q 'systemd = "private"' ${m.configFile}
         ! grep -q 'stockhouse-private' ${m.configFile}
+        # MODULE-037: the upload lifetime defaults to a day.
+        grep -q 'uploaded_ttl_secs = 86400' ${lib.last (lib.splitString " " uploader.ExecStart)}
         # MODULE-008: the hook script runs the hook on the queue and ignores failure.
         grep -q 'post-build-hook --queue /var/lib/stockhouse/queue || true' ${m.config.nix.settings.post-build-hook}
       '';

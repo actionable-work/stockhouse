@@ -11,6 +11,7 @@ members = [
   "packages/rust/libs/oauth_fake",
   "packages/rust/libs/proto",
   "packages/rust/libs/proxy",
+  "packages/rust/libs/scanner",
   "packages/rust/libs/signin",
   "packages/rust/libs/test_support",
   "packages/rust/libs/token_store",
@@ -76,6 +77,7 @@ stockhouse-lease = { default-features = false, path = "packages/rust/libs/lease"
 stockhouse-oauth-fake = { default-features = false, path = "packages/rust/libs/oauth_fake" }
 stockhouse-proto = { default-features = false, path = "packages/rust/libs/proto" }
 stockhouse-proxy = { default-features = false, path = "packages/rust/libs/proxy" }
+stockhouse-scanner = { default-features = false, path = "packages/rust/libs/scanner" }
 stockhouse-signin = { default-features = false, path = "packages/rust/libs/signin" }
 stockhouse-test-support = { default-features = false, path = "packages/rust/libs/test_support" }
 stockhouse-token-store = { default-features = false, path = "packages/rust/libs/token_store" }

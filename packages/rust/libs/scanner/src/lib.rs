@@ -1,3 +1,5 @@
+//! Store scanners: the locally built paths a rescan reconciles the queue with.
+
 use serde_json::{Map, Value};
 use std::fmt;
 use std::io::Read;

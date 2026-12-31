@@ -395,3 +395,14 @@ type = "event"
 trigger = "the push receiver runs"
 system = "client module"
 action = "limit each instance to 32 MiB of memory and four tasks"
+
+[[requirements]]
+id = "CLIENT-INTEGRATION-MODULE-037"
+title = "The upload lifetime reaches the uploader"
+manual = false
+design = "design/integration.md"
+[requirements.ears]
+type = "event"
+trigger = "`services.stockhouse.uploader.enable` is true"
+system = "NixOS module"
+action = "write `uploader.uploadedTtl` (default 86400) as `uploaded_ttl_secs`"

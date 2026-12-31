@@ -26,7 +26,7 @@ impl Known {
         }
         for seed in &self.missing {
             for path in self.affected(seed) {
-                queue.forget_done(&path)?;
+                queue.forget_lost(&path)?;
             }
         }
         Ok(())

@@ -1,7 +1,7 @@
 use crate::queue::{EnqueueOutcome, Queue, QueueError, io_err};
-use crate::scanner::{ScanError, Scanner};
 use std::fmt;
 use std::fs;
+use stockhouse_scanner::{ScanError, Scanner};
 
 /// What a rescan did.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -54,7 +54,7 @@ pub fn rescan(queue: &Queue, scanner: &dyn Scanner, now: u64) -> Result<RescanRe
         complete: true,
     };
     for path in &candidates {
-        match producer.enqueue(path, now, false)? {
+        match producer.recover(path, now)? {
             EnqueueOutcome::Queued(_) => report.enqueued += 1,
             EnqueueOutcome::Overflow => {
                 report.complete = false;

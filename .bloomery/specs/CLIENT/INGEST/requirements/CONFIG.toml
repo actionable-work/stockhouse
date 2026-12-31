@@ -87,3 +87,14 @@ type = "event"
 trigger = "a server backend configuration is parsed with or without `max_inflight_nars`"
 system = "uploader configuration parser"
 action = "default it to 4, accept 1 to 16, and return `UploaderConfigError::InvalidLimit` naming `max_inflight_nars` otherwise"
+
+[[requirements]]
+id = "CLIENT-INGEST-CONFIG-009"
+title = "The upload lifetime defaults to a day"
+manual = false
+design = "design/ingest.md"
+[requirements.ears]
+type = "event"
+trigger = "an uploader configuration omits or sets `uploaded_ttl_secs`"
+system = "uploader configuration parser"
+action = "return 86400 or the configured value, and `UploaderConfigError::InvalidLimit` for zero"

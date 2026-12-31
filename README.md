@@ -140,6 +140,10 @@ stockhouse push "$out" "$dev"
 nix build --no-link --print-out-paths > outputs.txt && stockhouse push --stdin < outputs.txt
 ```
 
+An upload is remembered for `services.stockhouse.uploader.uploadedTtl` seconds
+(default 86400), and up to a quarter longer, differing by path. After that the next build or push of the path asks the server
+again, so a path the server removed is uploaded again.
+
 Success confirms queue acceptance or a known pending or uploaded path.
 Uploads run asynchronously. See [module options and retry guidance](docs/CLIENT_PUSH.md).
 

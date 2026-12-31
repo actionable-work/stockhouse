@@ -3,7 +3,9 @@ use common::server::error;
 use common::*;
 use std::sync::{Arc, Mutex};
 use stockhouse_credentials::CredentialError;
-use stockhouse_ingest::{NoScanner, RetryKind, UploadOutcome, Uploader, Worker, WorkerLimits};
+use stockhouse_ingest::{
+    EnqueueOutcome, NoScanner, RetryKind, UploadOutcome, Uploader, Worker, WorkerLimits,
+};
 use stockhouse_wire::UploadDeclaration;
 
 fn posts(server: &FakeServer) -> Vec<String> {
@@ -279,13 +281,49 @@ fn uploaded_dependencies_are_skipped() {
     let server = Protocol::start(proto, |_| None);
     let queue = store.queue();
     queue
-        .complete_path(&a, stockhouse_proto::UploadId::generate(), 1)
+        .complete_path(&a, stockhouse_proto::UploadId::generate(), now())
         .unwrap();
     assert_eq!(
         uploader(&store, &server).upload(&job(&queue, &root)),
         UploadOutcome::Uploaded
     );
     assert_eq!(posts(&server), vec![root.to_string()]);
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-031"))]
+#[test]
+fn asking_about_paths_still_there_sends_no_content() {
+    let mut store = Store::new();
+    let a = store.add("a", &[]);
+    let root = store.add("root", &[&a]);
+    let proto = Arc::new(Protocol::default());
+    proto.hold(a.basename());
+    proto.hold(root.basename());
+    let server = Protocol::start(proto, |_| None);
+    let queue = store.queue();
+    for p in [&a, &root] {
+        queue
+            .complete_path(p, stockhouse_proto::UploadId::generate(), 1)
+            .unwrap();
+    }
+    let mut producer = queue.producer().unwrap();
+    let outcome = producer.enqueue(&root, now(), true).unwrap();
+    assert!(matches!(outcome, EnqueueOutcome::Queued(_)), "{outcome:?}");
+    assert_eq!(
+        uploader(&store, &server).upload(&job(&queue, &root)),
+        UploadOutcome::Uploaded
+    );
+    let mut declared = posts(&server);
+    declared.sort();
+    let mut expected = vec![a.to_string(), root.to_string()];
+    expected.sort();
+    assert_eq!(declared, expected);
+    assert!(server.requests().iter().all(|r| r.method != "PUT"));
+}
+
+fn now() -> u64 {
+    let since = std::time::UNIX_EPOCH.elapsed();
+    since.unwrap().as_secs()
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-INGEST-SERVER-015"))]
@@ -372,7 +410,7 @@ fn missing_references_are_reuploaded_through_the_worklist() {
     let queue = store.queue();
     for p in [&a, &b] {
         queue
-            .complete_path(p, stockhouse_proto::UploadId::generate(), 1)
+            .complete_path(p, stockhouse_proto::UploadId::generate(), now())
             .unwrap();
     }
     let ledger_seen = Arc::new(Mutex::new(Vec::new()));
@@ -639,4 +677,41 @@ fn a_forgotten_declaration_renews_once_before_sending_nar() {
             assert_eq!(requests[2].path, format!("{}/nar", requests[1].path));
         }
     }
+}
+
+struct Built(stockhouse_proto::StorePath);
+
+impl stockhouse_ingest::Scanner for Built {
+    fn candidates(&self) -> Result<Vec<stockhouse_proto::StorePath>, stockhouse_ingest::ScanError> {
+        Ok(vec![self.0.clone()])
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-035"))]
+#[test]
+fn a_path_the_server_lost_is_recovered_by_a_rescan() {
+    let mut store = Store::new();
+    let lost = store.add("lost", &[]);
+    let root = store.add("root", &[&lost]);
+    let queue = store.queue();
+    queue
+        .complete_path(&lost, stockhouse_proto::UploadId::generate(), now())
+        .unwrap();
+    let missing = format!(
+        "{{\"error\":\"missing_references\",\"missing\":[\"{}\"]}}",
+        lost.basename()
+    );
+    let parent = root.to_string();
+    let server = Protocol::start(Arc::default(), move |req| {
+        let reply = if declared(req)? == parent {
+            Action::Reply(422, missing.clone())
+        } else {
+            Action::Reply(500, String::new())
+        };
+        Some(reply)
+    });
+    let outcome = uploader(&store, &server).upload(&job(&queue, &root));
+    assert_ne!(outcome, UploadOutcome::Uploaded);
+    let report = stockhouse_ingest::rescan(&queue, &Built(lost), now()).unwrap();
+    assert_eq!(report.enqueued, 1);
 }

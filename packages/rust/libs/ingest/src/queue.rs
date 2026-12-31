@@ -9,6 +9,10 @@ use stockhouse_proto::{StorePath, UploadId};
 /// The current queue format marker.
 pub const FORMAT: &str = "stockhouse-queue-v1\n";
 pub(crate) const OVERFLOW_CAP: u64 = 1024 * 1024;
+/// How long an upload record counts unless configured: one day.
+pub const DEFAULT_UPLOADED_TTL_SECS: u64 = 24 * 60 * 60;
+/// File holding the configured lifetime, read by every producer.
+const TTL_FILE: &str = "UPLOADED_TTL";
 const DIRS: [&str; 5] = ["pending", "failed", "done", "tmp", "uploads"];
 
 /// A queue could not be used.
@@ -53,6 +57,9 @@ pub enum EnqueueOutcome {
     AlreadyQueued(UploadId),
     /// Already in the upload ledger.
     AlreadyUploaded,
+    /// Uploaded once and due to be asked about, but the queue has no room
+    /// for that now. Nothing was queued.
+    AskLater,
     /// Already failed with this identity.
     AlreadyFailed(UploadId),
     /// The queue is full.
@@ -64,7 +71,14 @@ pub enum EnqueueOutcome {
 pub struct Queue {
     root: PathBuf,
     max_pending: usize,
+    uploaded_ttl: u64,
     store_root: PathBuf,
+}
+
+enum Ledger {
+    Absent,
+    Current,
+    Stale,
 }
 
 impl Queue {
@@ -85,6 +99,7 @@ impl Queue {
         Ok(Self {
             root: root.to_path_buf(),
             max_pending,
+            uploaded_ttl: read_ttl(root),
             store_root: PathBuf::from("/"),
         })
     }
@@ -102,8 +117,18 @@ impl Queue {
         Ok(Self {
             root: root.to_path_buf(),
             max_pending,
+            uploaded_ttl: read_ttl(root),
             store_root: PathBuf::from("/"),
         })
+    }
+
+    /// Sets and persists how long an upload record counts (uploader side).
+    pub fn set_uploaded_ttl(&mut self, secs: u64) -> Result<(), QueueError> {
+        let text = format!("uploaded_ttl_secs={secs}\n");
+        fsutil::replace(&self.tmp(), &self.root.join(TTL_FILE), text.as_bytes())
+            .map_err(io_err("write UPLOADED_TTL"))?;
+        self.uploaded_ttl = secs;
+        Ok(())
     }
 
     /// Checks store paths under `root` instead of `/` (tests only).
@@ -208,6 +233,65 @@ impl Queue {
         self.path("done", hash, ".json").exists()
     }
 
+    /// How long this path's record counts: the configured lifetime and up to
+    /// a quarter more, fixed by its hash, so that paths uploaded together are
+    /// not all asked about in the same minute.
+    pub fn lifetime(&self, path: &StorePath) -> u64 {
+        // FNV-1a.
+        let seed = path
+            .hash()
+            .as_str()
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
+        let ttl = self.uploaded_ttl;
+        ttl.saturating_add(seed % (ttl / 4 + 1))
+    }
+
+    /// A record counts while it is younger than the path's lifetime. One from the
+    /// future (a clock set back) or one that does not parse does not count.
+    fn ledger(&self, path: &StorePath, now: u64) -> Ledger {
+        if !self.is_uploaded(path) {
+            return Ledger::Absent;
+        }
+        let age = self
+            .done_record(path)
+            .filter(|done| done.version == 1)
+            .and_then(|done| now.checked_sub(done.uploaded_at));
+        match age {
+            Some(age) if age < self.lifetime(path) => Ledger::Current,
+            _ => Ledger::Stale,
+        }
+    }
+
+    /// Whether the ledger still vouches for a path at `now`. A record that no
+    /// longer counts is removed, so the path is declared to the server again.
+    pub fn still_uploaded(&self, path: &StorePath, now: u64) -> Result<bool, QueueError> {
+        match self.ledger(path, now) {
+            Ledger::Current => Ok(true),
+            Ledger::Stale => self.expire_done(path).map(|()| false),
+            Ledger::Absent => Ok(false),
+        }
+    }
+
+    /// Sets an expired record aside. What stays of it, `done/<hash>.again`,
+    /// says that the path was uploaded once. For a path the server reports
+    /// missing, use `forget_lost`.
+    fn expire_done(&self, path: &StorePath) -> Result<(), QueueError> {
+        let target = self.path("done", path.hash().as_str(), ".json");
+        let marker = self.path("done", path.hash().as_str(), ".again");
+        match fsutil::rename(&target, &marker) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err("expire done")(e)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether the path was uploaded once and its record since expired.
+    pub(crate) fn asked_again(&self, path: &StorePath) -> bool {
+        self.path("done", path.hash().as_str(), ".again").exists()
+    }
+
     pub(crate) fn write_done(
         &self,
         path: &StorePath,
@@ -216,9 +300,7 @@ impl Queue {
     ) -> Result<(), QueueError> {
         let bytes = done_bytes(&id, path, now);
         let target = self.path("done", path.hash().as_str(), ".json");
-        fsutil::create_new(&self.tmp(), &target, &bytes)
-            .map(|_| ())
-            .map_err(io_err("write done"))
+        fsutil::replace(&self.tmp(), &target, &bytes).map_err(io_err("write done"))
     }
 
     /// The done record for a path, if uploaded.
@@ -243,6 +325,16 @@ fn parse_limits(text: &str) -> Option<usize> {
     value.parse().ok().filter(|&n| n > 0)
 }
 
+fn read_ttl(root: &Path) -> u64 {
+    fs::read_to_string(root.join(TTL_FILE))
+        .ok()
+        .and_then(|text| {
+            let value = text.strip_prefix("uploaded_ttl_secs=")?;
+            value.strip_suffix('\n')?.parse().ok()
+        })
+        .unwrap_or(DEFAULT_UPLOADED_TTL_SECS)
+}
+
 /// A batch of enqueues sharing one pending count.
 pub struct Producer<'q> {
     queue: &'q Queue,
@@ -259,14 +351,32 @@ impl Producer<'_> {
     ) -> Result<EnqueueOutcome, QueueError> {
         let q = self.queue;
         let hash = path.hash();
-        if q.is_uploaded_hash(hash.as_str()) {
-            return Ok(EnqueueOutcome::AlreadyUploaded);
-        }
+        let stale = match q.ledger(path, now) {
+            Ledger::Current => return Ok(EnqueueOutcome::AlreadyUploaded),
+            Ledger::Stale => true,
+            Ledger::Absent => false,
+        };
+        // A path that was uploaded before is only ever asked about again.
+        let again = stale || q.asked_again(path);
         if let Some(Ok(r)) = q.read_record(&q.path("pending", hash.as_str(), ".json"))? {
+            // A stale record must not let reconciliation drop this upload.
+            if stale {
+                q.expire_done(path)?;
+            }
             return Ok(EnqueueOutcome::AlreadyQueued(r.id));
         }
-        if let Some(Ok(r)) = q.read_record(&q.path("failed", hash.as_str(), ".json"))? {
-            return Ok(EnqueueOutcome::AlreadyFailed(r.id));
+        let failed = q.path("failed", hash.as_str(), ".json");
+        if let Some(Ok(r)) = q.read_record(&failed)? {
+            // A failed ask counts as long as an upload, from when it failed.
+            let age = now.checked_sub(r.next_attempt_at);
+            if !again || age.is_some_and(|age| age < q.lifetime(path)) {
+                return Ok(EnqueueOutcome::AlreadyFailed(r.id));
+            }
+        }
+        // Asking again never takes the half of the queue kept for new paths;
+        // the records stay, so a later build asks.
+        if again && self.pending >= q.max_pending.div_ceil(2) {
+            return Ok(EnqueueOutcome::AskLater);
         }
         if self.pending >= q.max_pending {
             if record_overflow {
@@ -275,7 +385,26 @@ impl Producer<'_> {
             }
             return Ok(EnqueueOutcome::Overflow);
         }
+        if stale {
+            q.expire_done(path)?;
+        }
+        if again {
+            fsutil::remove(&failed).map_err(io_err("retry failed"))?;
+        }
         self.place(path, now, record_overflow)
+    }
+
+    /// Enqueues a path a rescan found. Rescans only recover paths that were
+    /// never recorded: they do not ask about uploaded ones again.
+    pub(crate) fn recover(
+        &mut self,
+        path: &StorePath,
+        now: u64,
+    ) -> Result<EnqueueOutcome, QueueError> {
+        if self.queue.is_uploaded(path) || self.queue.asked_again(path) {
+            return Ok(EnqueueOutcome::AlreadyUploaded);
+        }
+        self.enqueue(path, now, false)
     }
 
     fn place(
@@ -295,8 +424,9 @@ impl Producer<'_> {
         }
         match q.read_record(&target)? {
             Some(Ok(existing)) => Ok(EnqueueOutcome::AlreadyQueued(existing.id)),
-            // An unreadable record holds the name until it is quarantined;
-            // the marker makes a later rescan enqueue the path again.
+            // An unreadable record holds the name until it is quarantined. The
+            // overflow marker makes a later rescan enqueue a path never
+            // uploaded; one uploaded before waits for its next build.
             _ if record_overflow => self.overflow().map(|()| EnqueueOutcome::Overflow),
             _ => Ok(EnqueueOutcome::Overflow),
         }

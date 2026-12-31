@@ -1,10 +1,10 @@
 use crate::queue::{Queue, QueueError, io_err};
 use crate::record::Record;
 use crate::rescan::{RescanError, rescan};
-use crate::scanner::Scanner;
 use crate::uploader::{RetryKind, UploadJob, UploadOutcome, Uploader, backoff};
 use crate::{Observation, UploadReport, fsutil};
 use std::io::{self, Write};
+use stockhouse_scanner::Scanner;
 use stockhouse_uploader_config::WorkerLimits;
 
 /// What one pass did.
@@ -154,7 +154,8 @@ impl<'a> Worker<'a> {
         Ok(true)
     }
 
-    /// Due records in `(next_attempt_at, id)` order, at most `batch_size`.
+    /// Due records, new paths before ones asked about again, each in
+    /// `(next_attempt_at, id)` order, at most `batch_size`.
     pub fn due(&self, now: u64) -> Result<Vec<Record>, QueueError> {
         let mut due = Vec::new();
         for stem in fsutil::stems(&self.queue.root().join("pending"), ".json")
@@ -166,7 +167,10 @@ impl<'a> Worker<'a> {
                 due.push(record);
             }
         }
-        due.sort_by_key(|r| (r.next_attempt_at, r.id));
+        due.sort_by_cached_key(|r| {
+            let again = self.queue.asked_again(&r.store_path);
+            (again, r.next_attempt_at, r.id)
+        });
         due.truncate(self.limits.batch_size);
         Ok(due)
     }
@@ -268,7 +272,7 @@ impl<'a> Worker<'a> {
             UploadOutcome::Uploaded => return self.complete(&record, now).map(|()| true),
             UploadOutcome::Rejected(reason) => {
                 record.reason = Some(reason);
-                return self.fail(&record).map(|()| false);
+                return self.fail(record, now).map(|()| false);
             }
             UploadOutcome::Deferred(message) => {
                 record.next_attempt_at = now.saturating_add(delay);
@@ -280,7 +284,7 @@ impl<'a> Worker<'a> {
                 record.last_error = Some(message);
                 if record.attempts >= self.limits.max_attempts {
                     record.reason = Some("retries exhausted".to_owned());
-                    return self.fail(&record).map(|()| false);
+                    return self.fail(record, now).map(|()| false);
                 }
             }
         }
@@ -293,7 +297,9 @@ impl<'a> Worker<'a> {
             .map_err(io_err("remove pending"))
     }
 
-    fn fail(&self, record: &Record) -> Result<(), QueueError> {
+    /// Moves a record to `failed/`; `next_attempt_at` keeps when it failed.
+    fn fail(&self, mut record: Record, now: u64) -> Result<(), QueueError> {
+        record.next_attempt_at = now;
         let target = self
             .queue
             .path("failed", record.store_path.hash().as_str(), ".json");

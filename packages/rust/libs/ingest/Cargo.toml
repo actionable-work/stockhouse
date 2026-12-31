@@ -3,6 +3,7 @@ libc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 stockhouse-proto = { workspace = true }
+stockhouse-scanner = { workspace = true }
 stockhouse-uploader-config = { workspace = true }
 
 [package]

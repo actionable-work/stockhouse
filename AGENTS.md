@@ -55,6 +55,7 @@ This repository is public from its first commit, and the server is private.
 | `packages/rust/libs/test_support` | `stockhouse-test-support`: shared HTTP stub and fake local store for upload and lease component tests |
 | `packages/rust/libs/proxy` | `stockhouse-proxy`: configuration, tier upstreams, lookup policy and the loopback HTTP server |
 | `packages/rust/libs/ingest` | `stockhouse-ingest`: durable queue, post-build hook, uploader passes, backends, rescan |
+| `packages/rust/libs/scanner` | `stockhouse-scanner`: the store scanners a rescan uses (`nix path-info`, none) |
 | `packages/rust/libs/uploader_config` | `stockhouse-uploader-config`: uploader configuration and worker limits |
 | `packages/rust/libs/lease` | `stockhouse-lease`: the machine identity, system roots and authenticated lease renewal |
 | `packages/rust/libs/wire` | `stockhouse-wire`: upload and lease protocol v1 codecs (declarations, request paths, reply classification, machine identity, lease slots) |

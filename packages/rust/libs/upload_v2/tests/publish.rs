@@ -152,3 +152,53 @@ fn publish_rechecks_eligibility_after_each_full_batch() {
     assert!(!q.is_uploaded(&root));
     assert!(q.upload_state(&root).unwrap().nar_sent);
 }
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-031"))]
+#[test]
+fn a_stale_ledgered_dependency_is_declared_again() {
+    let mut store = Store::new();
+    let dep = store.add("old-dependency", &[]);
+    let root = store.add("new-root", &[&dep]);
+    let q = store.queue();
+    // Later than the backend's clock, so it does not count.
+    q.complete_path(&dep, stockhouse_proto::UploadId::generate(), 5)
+        .unwrap();
+    let server = fake(|_, _| None);
+    assert_eq!(
+        backend(&store, &server, ProtocolMode::V2, 8, 2).upload(&job(&q, &root)),
+        UploadOutcome::Uploaded
+    );
+    assert_eq!(q.done_record(&dep).unwrap().uploaded_at, 0);
+    assert_eq!(nar_count(&server), 2);
+}
+
+struct Built(stockhouse_proto::StorePath);
+
+impl stockhouse_ingest::Scanner for Built {
+    fn candidates(&self) -> Result<Vec<stockhouse_proto::StorePath>, stockhouse_ingest::ScanError> {
+        Ok(vec![self.0.clone()])
+    }
+}
+
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-035"))]
+#[test]
+fn a_path_the_server_lost_is_recovered_by_a_rescan() {
+    let mut store = Store::new();
+    let lost = store.add("lost", &[]);
+    let root = store.add("root", &[&lost]);
+    let q = store.queue();
+    q.complete_path(&lost, stockhouse_proto::UploadId::generate(), 0)
+        .unwrap();
+    let (missing, again) = (lost.clone(), lost.clone());
+    let server = fake(move |req, rows| {
+        if rows.iter().any(|row| row.path.as_ref() == Some(&again)) {
+            return Some(Action::Reply(500, String::new()));
+        }
+        (req.rel() == "v2/publish")
+            .then(|| reply(rows.iter().map(|row| row.missing(&[&missing])).collect()))
+    });
+    let uploader = backend(&store, &server, ProtocolMode::V2, 8, 2);
+    assert_ne!(uploader.upload(&job(&q, &root)), UploadOutcome::Uploaded);
+    let report = stockhouse_ingest::rescan(&q, &Built(lost), 0).unwrap();
+    assert_eq!(report.enqueued, 1);
+}

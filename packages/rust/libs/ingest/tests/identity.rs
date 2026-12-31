@@ -111,7 +111,7 @@ fn completing_a_dependency_writes_the_ledger_first() {
     // A crash after the ledger write leaves an entry that is then completed again.
     let again = q.upload_state(&p).unwrap();
     q.complete_path(&p, again.id, 10).unwrap();
-    assert_eq!(q.done_record(&p).unwrap().uploaded_at, 9);
+    assert_eq!(q.done_record(&p).unwrap().uploaded_at, 10);
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-023"))]
@@ -151,9 +151,9 @@ fn a_ledger_entry_can_be_forgotten() {
     let p = path("forget");
     q.complete_path(&p, UploadId::generate(), 1).unwrap();
     assert!(q.is_uploaded(&p));
-    q.forget_done(&p).unwrap();
+    q.forget_lost(&p).unwrap();
     assert!(!q.is_uploaded(&p));
-    q.forget_done(&p).unwrap();
+    q.forget_lost(&p).unwrap();
 }
 
 #[cfg_attr(any(), bloomery("CLIENT-INGEST-QUEUE-025"))]
