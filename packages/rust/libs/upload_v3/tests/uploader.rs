@@ -524,6 +524,52 @@ fn dropped_chunk_body_and_a_fresh_backend_resume_by_possession() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-CHUNK-009"))]
+#[cfg_attr(any(), bloomery("CLIENT-INGEST-CHUNK-012"))]
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-016"))]
+#[test]
+fn chunks_forgotten_before_completion_are_sent_again() {
+    // How often the server forgets a stored piece, and the jobs that takes.
+    // One job sends twice; a third send waits for the next job.
+    for (forgotten, jobs) in [(1, 1), (2, 2), (4, 3)] {
+        let root = temp_dir();
+        let tokens = [root.join("one"), root.join("two")];
+        fs::write(&tokens[0], TOKEN).unwrap();
+        fs::write(&tokens[1], "synthetic-other-token").unwrap();
+        let fake = stockhouse_upload_fake::FakeServer::start(&root, tokens).unwrap();
+        let mut store = Store::new();
+        let path = path(&mut store, "forgotten", 2 * MIB);
+        let queue = store.queue();
+        let job = job(&queue, &path);
+        let control = root.join("control/forget-at-complete");
+        fs::write(&control, forgotten.to_string()).unwrap();
+        let backend = Time::default().engine(&store, &fake.base(1), ProtocolMode::V3, 1, 10);
+        for _ in 1..jobs {
+            assert_eq!(
+                backend.upload(&job),
+                retry(&path, RetryKind::Transient, "chunks missing after upload")
+            );
+        }
+        assert_eq!(backend.upload(&job), UploadOutcome::Uploaded);
+        assert_eq!(fs::read_to_string(&control).unwrap(), "0");
+        let sent = fs::read_to_string(root.join("chunks.log")).unwrap();
+        let mut counts = HashMap::<&str, usize>::new();
+        for row in sent.lines() {
+            *counts
+                .entry(row.split_whitespace().nth(1).unwrap())
+                .or_default() += 1;
+        }
+        // Only the forgotten piece is sent more than once.
+        let mut counts: Vec<_> = counts.into_values().collect();
+        counts.sort_unstable();
+        let resent = counts.pop().unwrap();
+        assert_eq!(resent, 1 + forgotten);
+        assert!(counts.iter().all(|&count| count == 1), "{counts:?}");
+        drop(fake);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[cfg_attr(any(), bloomery("CLIENT-INGEST-CHUNK-004"))]
 #[test]
 fn local_hash_and_grammar_failures_never_complete() {

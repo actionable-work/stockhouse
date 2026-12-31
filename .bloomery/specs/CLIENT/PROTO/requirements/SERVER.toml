@@ -20,7 +20,7 @@ design = "design/proto.md"
 type = "event"
 trigger = "a presence query is answered"
 system = "v3 fake server (server rule 2)"
-action = "look every identity up only in the tenant's own possession index, list every requested chunk the tenant does not possess, store nothing and leave every staging retention time unchanged"
+action = "look every identity up only in the tenant's own possession index, list every requested chunk the tenant does not possess, store nothing and leave every staged chunk's record unchanged"
 
 [[requirements]]
 id = "CLIENT-PROTO-SERVER-003"
@@ -106,7 +106,7 @@ manual = false
 design = "design/proto.md"
 [requirements.ears]
 type = "event"
-trigger = "staging eviction or retention expiry is forced between a completion's possession checks and its durable outcome, including between steps"
+trigger = "staging eviction or forgetting is forced between a completion's possession checks and its durable outcome, including between steps"
 system = "v3 fake server (server rule 7)"
 action = "take the pins with the possession checks so every chunk and piece found possessed stays possessed until the outcome is durable or the rebuild is abandoned, and answer a chunk lost after admission `missing_chunks` or 503, never `verification_failed`"
 
@@ -167,14 +167,14 @@ action = "answer 400 `bad_request` for an overrun within the body cap, treat a s
 
 [[requirements]]
 id = "CLIENT-PROTO-SERVER-016"
-title = "Staged chunks are retained for 24 hours"
+title = "Forgotten staged chunks are missing until sent again"
 manual = false
 design = "design/proto.md"
 [requirements.ears]
 type = "event"
-trigger = "a staged chunk was last `stored` less than 24 hours ago and was not evicted under the staging rule"
+trigger = "the server forgets a staged chunk that no running completion pins and no verified upload references, between its `stored` result and a completion that needs it, once or repeatedly"
 system = "v3 fake server (server rule 9)"
-action = "keep it possessed and report it present"
+action = "list it in a presence query and answer the completion `missing_chunks` each time, answer `stored` when it is sent again, and verify a later completion; a pinned chunk, or one held in the tenant's own verified upload, stays possessed"
 
 [[requirements]]
 id = "CLIENT-PROTO-SERVER-017"

@@ -232,7 +232,6 @@ fn tenant_lookup_ignores_foreign_storage_and_size() {
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-003"))]
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-012"))]
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-013"))]
-#[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-016"))]
 #[test]
 fn stores_are_scoped_charged_and_evict_in_lru_order() {
     let test = Fixture::new();
@@ -285,7 +284,6 @@ fn stores_are_scoped_charged_and_evict_in_lru_order() {
             .iter()
             .all(|row| row["state"] == "stored")
     );
-    test.control(2, "clock", "86499");
     assert_eq!(test.missing(2, &ids[..2]), json!([]));
     assert_eq!(test.put(2, &[b"cc"])["results"][0]["state"], "stored");
     assert_eq!(test.missing(2, &ids), json!([ids[0].to_string()]));
@@ -377,6 +375,38 @@ fn completion_checks_admission_geometry_and_nar_in_order() {
     );
 }
 
+#[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-016"))]
+#[test]
+fn forgotten_chunks_are_missing_until_sent_again() {
+    let test = Fixture::new();
+    let id = UploadId::generate();
+    let content = b"abc";
+    let archive = nar(content);
+    let recipe = NarRecipe::from_nar(archive.as_slice()).unwrap();
+    let (req, chunk, _) = ready(&test, 1, id);
+    let piece = req.pieces()[0];
+    let forgotten = |held: ChunkId| json!({"error":"missing_chunks","missing":[held.to_string()]});
+
+    for (held, bytes) in [
+        (chunk, content.as_slice()),
+        (piece, recipe.bytes()),
+        (chunk, content.as_slice()),
+    ] {
+        test.control(1, &format!("forget-chunk-{held}"), "");
+        assert_eq!(test.missing(1, &[chunk, piece]), json!([held.to_string()]));
+        assert_eq!(test.complete(1, id, &req, 422), forgotten(held));
+        assert_eq!(test.put(1, &[bytes])["results"][0]["state"], "stored");
+        assert_eq!(test.missing(1, &[chunk, piece]), json!([]));
+    }
+    assert_eq!(test.complete(1, id, &req, 200)["state"], "verified");
+
+    // Verified content answers for chunks staging has forgotten.
+    for held in [chunk, piece] {
+        test.control(1, &format!("forget-chunk-{held}"), "");
+    }
+    assert_eq!(test.missing(1, &[chunk, piece]), json!([]));
+}
+
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-010"))]
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-011"))]
 #[cfg_attr(any(), bloomery("CLIENT-PROTO-SERVER-018"))]
@@ -418,8 +448,10 @@ fn pins_admission_and_durable_verification_survive_repeats() {
     );
     assert_eq!(test.server().rebuild_charge(1), charge);
     test.clear("rate-limit");
-    test.control(1, "clock", "100000");
     test.control(1, "evict-before-rebuild", "");
+    for held in [chunk, req.pieces()[0]] {
+        test.control(1, &format!("forget-chunk-{held}"), "");
+    }
     assert_eq!(test.missing(1, &[chunk, req.pieces()[0]]), json!([]));
     test.clear("hold-rebuild");
     await_verified(&test, id, &req);

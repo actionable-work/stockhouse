@@ -1,6 +1,6 @@
 use crate::{
     http::{Body, Reply, bad, busy, json_reply},
-    staging::{evict_unpinned, possesses},
+    staging::{evict_unpinned, forget_at_completion, possesses},
     state::{Decl, Tenant, TenantData, error, name, status},
     v3::check_nar,
 };
@@ -151,6 +151,8 @@ fn validate(
     expected_size: u64,
     pins: &mut HashSet<ChunkId>,
 ) -> Result<NarRecipe, Denied> {
+    forget_at_completion(tenant, data, request.pieces()[0])
+        .map_err(|_| Denied::named(503, "unavailable"))?;
     pin(tenant, data, pins, request.pieces().iter().copied())?;
     let recipe = assemble(tenant, data, request)?;
     if tenant.take_control("evict-between-pieces-and-chunks") {
@@ -167,11 +169,10 @@ fn pin(
     pins: &mut HashSet<ChunkId>,
     ids: impl Iterator<Item = ChunkId>,
 ) -> Result<(), Denied> {
-    let now = tenant.now();
     let mut missing = HashSet::new();
     let mut list = Vec::new();
     for id in ids {
-        if possesses(tenant, data, id, now) {
+        if possesses(tenant, data, id) {
             if pins.insert(id) {
                 *data.pins.entry(id).or_default() += 1;
             }

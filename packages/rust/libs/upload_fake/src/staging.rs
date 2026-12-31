@@ -2,13 +2,29 @@ use crate::state::{Possession, Tenant, TenantData, durable_write};
 use std::{fs, io};
 use stockhouse_chunk::ChunkId;
 
-const RETENTION: u64 = 24 * 3600;
+/// Staged chunks have no retention time: the `forget-chunk-<id>` control
+/// forgets one at any point. Pinned chunks and verified content stay.
+pub(crate) fn possesses(tenant: &Tenant, data: &TenantData, id: ChunkId) -> bool {
+    data.possessions.contains_key(&id)
+        && (durable(data, id) || !tenant.control(&format!("forget-chunk-{id}")))
+}
 
-pub(crate) fn possesses(tenant: &Tenant, data: &TenantData, id: ChunkId, now: u64) -> bool {
-    data.possessions.get(&id).is_some_and(|record| {
-        let available = durable(data, id) || now.saturating_sub(record.last_stored) < RETENTION;
-        available && !tenant.control(&format!("forget-chunk-{id}"))
-    })
+/// The `forget-at-complete` control counts the completions before which the
+/// server forgets the first staged recipe piece.
+pub(crate) fn forget_at_completion(
+    tenant: &Tenant,
+    data: &mut TenantData,
+    piece: ChunkId,
+) -> io::Result<()> {
+    let left = tenant.number("forget-at-complete").unwrap_or(0);
+    if left == 0 || durable(data, piece) {
+        return Ok(());
+    }
+    fs::write(
+        tenant.control_path("forget-at-complete"),
+        (left - 1).to_string(),
+    )?;
+    remove(tenant, data, piece)
 }
 
 fn durable(data: &TenantData, id: ChunkId) -> bool {
